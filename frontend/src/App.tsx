@@ -1,25 +1,28 @@
 import type { ReactNode } from 'react'
-import { BookOpenIcon, CodeIcon, CrosshairIcon, GlobeIcon, ScaleIcon } from 'lucide-react'
+import { BookOpenIcon, ClipboardCheckIcon, CodeIcon, CrosshairIcon, ListOrderedIcon } from 'lucide-react'
 import { AppHeader } from '@/components/app-header'
 import { Backdrop } from '@/components/backdrop'
 import { DossierPage } from '@/components/dossier-page'
+import { HowItWorksPage } from '@/components/how-it-works-page'
 import { PaperDropzone } from '@/components/paper-dropzone'
 import { PageMessage, ReviewPage } from '@/components/review-page'
 import { navigate, useRoute } from '@/hooks/use-route'
 import { createReview } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import { reviewHref } from '@/lib/router'
 import type { ReviewSubmission } from '@/lib/submission'
 
 const CHECKS = [
-  { icon: ScaleIcon, label: 'Claims vs. the paper' },
-  { icon: BookOpenIcon, label: 'References looked up' },
-  { icon: CodeIcon, label: 'Data & R code re-run' },
-  { icon: GlobeIcon, label: 'Web when needed' },
-  { icon: CrosshairIcon, label: 'Exact source for every finding' },
+  { icon: ListOrderedIcon, label: 'Main claims vs. the whole paper' },
+  { icon: CodeIcon, label: 'Data, R & Python re-run' },
+  { icon: BookOpenIcon, label: 'Reference URLs read' },
+  { icon: CrosshairIcon, label: 'Paper ID + exact location' },
+  { icon: ClipboardCheckIcon, label: 'Short dossier + recommendation' },
 ]
 
 function App() {
   const route = useRoute()
+  const { t } = useT()
 
   switch (route.name) {
     case 'home':
@@ -36,12 +39,18 @@ function App() {
           <DossierPage reviewId={route.reviewId} paperId={route.paperId} />
         </PageShell>
       )
+    case 'how-it-works':
+      return (
+        <PageShell key="how-it-works">
+          <HowItWorksPage />
+        </PageShell>
+      )
     case 'not-found':
       return (
         <PageShell>
-          <PageMessage title="Page not found">
+          <PageMessage title={t('Page not found')}>
             <p>
-              Nothing lives at <span className="font-mono">{route.path}</span>.
+              {t('Nothing lives at')} <span className="font-mono">{route.path}</span>.
             </p>
           </PageMessage>
         </PageShell>
@@ -65,6 +74,7 @@ async function startReview(submission: ReviewSubmission) {
 }
 
 function HomePage() {
+  const { t } = useT()
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <Backdrop />
@@ -72,11 +82,12 @@ function HomePage() {
 
       <main className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-6">
         <h1 className="text-center text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-6xl [@media(max-height:720px)]:sm:text-5xl">
-          Every claim, checked.
+          {t('Every main claim, checked.')}
         </h1>
         <p className="mt-4 max-w-xl text-center text-[15px] leading-relaxed text-pretty text-muted-foreground sm:text-lg [@media(max-height:720px)]:mt-3 [@media(max-height:720px)]:sm:text-base">
-          Drop one or more papers, with their data and R code. We read them, re-run the analysis, and hand back a review dossier
-          where every finding points to its exact source.
+          {t(
+            'Drop one or more papers — PDF or Markdown — with their data and R or Python code. We check the main claims against the whole paper, re-run the analysis, and hand back a short dossier with a recommendation — every finding cites its exact source.',
+          )}
         </p>
 
         <div className="mt-8 w-full max-w-2xl sm:mt-10 [@media(max-height:720px)]:sm:mt-6">
@@ -90,14 +101,14 @@ function HomePage() {
               className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.02] px-3 py-1 text-xs text-muted-foreground sm:text-sm"
             >
               <Icon className="size-3.5 text-teal-300/80" />
-              {label}
+              {t(label)}
             </li>
           ))}
         </ul>
       </main>
 
       <footer className="relative z-10 px-4 pb-5 text-center text-xs text-muted-foreground/70 [@media(max-height:640px)]:hidden">
-        Section, page, figure, table, or file and line — nothing without a source.
+        {t('Section, page, figure, table, or file and line — nothing without a source.')}
       </footer>
     </div>
   )

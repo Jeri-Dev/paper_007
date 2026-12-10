@@ -9,13 +9,14 @@ import type { Submission } from '../submission.js'
 
 export type CheckKind = 'internal' | 'references' | 'data' | 'web'
 
-export type Verdict = 'supported' | 'partially_supported' | 'unsupported' | 'contradicted' | 'unverifiable'
+/** Tres estados (CONTRACT v2.1): solo hay veredicto con evidencia positiva; si no, `cannot_assess`. */
+export type Verdict = 'verified' | 'contradicted' | 'cannot_assess'
 
 export type Severity = 'info' | 'minor' | 'major' | 'critical'
 
 /** Dónde está la evidencia. Toda Finding lleva al menos una. `quote` es texto literal de esa fuente. */
 export type SourceLocation =
-  | { type: 'paper'; page: number; section?: string | null; figure?: string; table?: string; quote?: string }
+  | { type: 'paper'; page: number; line?: number; section?: string | null; figure?: string; table?: string; quote?: string }
   | { type: 'supplement'; path: string; page: number; quote?: string }
   | { type: 'reference'; entryId: string; key: string; url?: string | null; title?: string | null; quote?: string }
   | { type: 'file'; path: string; line?: number; sheet?: string; column?: string; quote?: string }
@@ -86,7 +87,7 @@ export type InternalArtifacts = {
 export type ReferenceLookup = {
   entryId: string
   status: 'found' | 'mismatch' | 'not_found' | 'skipped' | 'error'
-  source: 'crossref' | 'arxiv' | 'openalex' | 'semantic_scholar' | null
+  source: 'web' | null
   matched: {
     title: string | null
     year: number | null
@@ -107,13 +108,14 @@ export type ReferencesArtifacts = { lookups: ReferenceLookup[] }
 
 export type RRun = {
   script: string
+  language: 'r' | 'python'
   status: 'ok' | 'error' | 'timeout' | 'skipped'
   exitCode: number | null
   durationMs: number
   /** Salida recortada (últimos ~20k caracteres), con números de línea implícitos por '\n'. */
   stdout: string
   stderr: string
-  /** Archivos creados o modificados por el script (rutas relativas a la carpeta del artículo). */
+  /** Archivos nuevos creados por el script (rutas relativas a la carpeta del artículo); los scripts se ejecutan en una copia aislada y los archivos entregados nunca se modifican. */
   outputs: string[]
   installedPackages: string[]
   missingPackages: string[]
@@ -150,6 +152,8 @@ export type NumberMatch = {
 export type DataArtifacts = {
   rAvailable: boolean
   rVersion: string | null
+  pythonAvailable: boolean
+  pythonVersion: string | null
   runs: RRun[]
   datasets: DatasetStats[]
   /** Números de las afirmaciones encontrados en salidas de R o estadísticas de los datos. */

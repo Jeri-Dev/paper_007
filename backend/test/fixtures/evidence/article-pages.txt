@@ -1,0 +1,64 @@
+original article
+The Journal of Testing Medicine
+Statin Dose and Cardiovascular Events in Older Adults
+Ana Pérez, M.D., and John Q. Smith, Ph.D.
+A bs tr ac t
+Background
+High-dose statins may reduce events in older adults. We tested this in a
+cohort of 1,562 participants.
+Methods
+We followed participants for a median of 6.2 years and used Cox models.
+Results
+There were 169 cardiovascular events. The hazard ratio was 0.78 (95% CI
+0.65 to 0.94; P = 0.008). The variant rs864745 was associated with
+events (P = 4.6×10−5).
+Conclusions
+High-dose statins reduced events by 22% in older adults.
+Copyright © 2024 Testing Society. All rights reserved.
+=====PAGE=====
+J Test Med 12;3 www.jtm.org march 2024 102
+Statins are widely prescribed.1 Their benefit in persons
+older than 75 years is uncertain.2,3 We therefore studied a
+large cohort of older adults in routine care.
+ME THODS
+Study Population
+We enrolled 1,562 participants aged 75 years or older
+from 12 clinics. Data were collected between 2010 and 2016.
+Statistical Analysis
+Hazard ratios were estimated with Cox regression models
+adjusted for age and sex (Fig. 1). A two-sided P value below
+0.05 indicated significance. The Hos-
+Table 1. Events According to Statin Dose.*
+Dose Group Participants Events Hazard Ratio (95% CI)
+Low dose 605 41 1.00
+Medium dose 690 83 0.81 (0.70–0.95)
+High dose 267 45 0.78 (0.65–0.94)
+* Hazard ratios were adjusted for age and sex.
+Copyright © 2024 Testing Society. All rights reserved.
+=====PAGE=====
+The Journal of Testing Medicine
+J Test Med 12;3 www.jtm.org march 2024 103
+mer–Lemeshow test showed good calibration of all models.
+R esult s
+Events
+During follow-up, 169 events occurred among the 1,562
+participants (10.8%). The hazard ratio for high versus low
+dose was 0.78 (95% CI, 0.65 to 0.94). The cumulative inci-
+100
+80
+Percent Event-free
+60
+0 2 4 6 8
+Years
+Figure 1. Event-free Survival According to Statin Dose.
+The high-dose group had 45 events among 267 participants
+at risk.
+dence curves diverged after 2 years (Fig. 1).
+Discussion
+High-dose statins reduced cardiovascular events by 22% in
+this cohort of older adults.
+References
+1. Smith J, Brown K. Statins in the elderly. N Engl J Med 2010;362:1-10.
+2. Lee P, Kim S, Park J. Lipid lowering after 75 years. Lancet 2012;380:100-9.
+3. Gómez A, Ruiz B. Cholesterol and aging. JAMA 2015;313:200-8.
+Copyright © 2024 Testing Society. All rights reserved.

@@ -1,0 +1,11 @@
+# Archivos binarios: nunca convertir saltos de línea (los PDF de eval/ se corromperían).
+*.pdf binary
+*.xlsx binary
+*.xls binary
+*.rda binary
+*.rds binary
+*.RData binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

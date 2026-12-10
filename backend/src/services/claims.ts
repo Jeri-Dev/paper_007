@@ -1,7 +1,9 @@
 import * as z from 'zod'
 import { findBibliography, type BibliographyLayout } from '../lib/bibliography.js'
 import { completeJson, describeLlm } from '../lib/llm.js'
-import type { PdfDocument } from '../lib/pdf.js'
+import { quoteLineInPage } from '../lib/markdown-paper.js'
+import type { PaperTable, PaperTableRow } from '../lib/paper-tables.js'
+import type { PdfDocument, PdfPage } from '../lib/pdf.js'
 import { collectClaimReferences, normalizeForMatch, type References } from '../lib/references.js'
 import { buildClaimsUserPrompt, CLAIMS_SYSTEM_PROMPT } from '../prompts/claims.js'
 import { createCitationLinker, parseBibliography, type BibliographyEntry } from './bibliography.js'
@@ -47,6 +49,24 @@ export type Claim = {
   references: References
   /** IDs de las entradas de la bibliografía que cita (ver `ClaimsReport.bibliography`). */
   citedReferences: string[]
+  /** Artículos en Markdown: línea (1-based) del .md donde empieza la cita. */
+  line?: number
+  /** Afirmación generada a partir de una fila de una tabla del artículo (no por el modelo). */
+  tableRow?: TableRow
+}
+
+/**
+ * Fila de una tabla del artículo convertida en afirmación verificable. `label` es el valor de la
+ * primera columna (p. ej. un nivel de una variable categórica: "Acción"); cada celda conserva su
+ * cabecera, que indica la magnitud ("n", "Proporción satisfecha", "Valoración media").
+ */
+export type TableRow = {
+  /** Título o pie de la tabla ("Table 2: …", o el encabezado de la sección que la contiene). */
+  table: string
+  /** Cabecera de la primera columna ("Género"). */
+  labelHeader: string
+  label: string
+  cells: { header: string; value: string }[]
 }
 
 export type DiscardedClaim = { page: number; statement: string; quote: string; reason: string }
@@ -94,6 +114,55 @@ export type ExtractClaimsParams = {
   onProgress?: (event: ClaimsProgress) => void | Promise<void>
 }
 
+/**
+ * Material del artículo para el flujo v4 (etapa `extract`): bibliografía estructurada y tablas,
+ * SIN extraer afirmaciones página a página (las afirmaciones principales salen de la etapa `claims`).
+ */
+export type PaperMaterials = {
+  paperId: string
+  fileName: string
+  title: string | null
+  totalPages: number
+  llm: ReturnType<typeof describeLlm>
+  durationMs: number
+  bibliography: BibliographyEntry[]
+  /** Tablas detectadas en el artículo (las mismas de `pdf.tables`). */
+  tables: number
+  /** Páginas que contienen la bibliografía. */
+  bibliographyPages: number[]
+  warnings: string[]
+}
+
+export type ExtractMaterialsParams = Pick<ExtractClaimsParams, 'paperId' | 'fileName' | 'pdf' | 'warnings' | 'signal'> & {
+  onBibliography?: (entries: BibliographyEntry[]) => void
+}
+
+/** Bibliografía (localización determinista + estructurado con el modelo, con respaldo por regex) y tablas. */
+export async function extractPaperMaterials(params: ExtractMaterialsParams): Promise<PaperMaterials> {
+  const { paperId, fileName, pdf, signal } = params
+  const started = Date.now()
+  const warnings: string[] = [...(params.warnings ?? [])]
+  const layout = findBibliography(pdf.pages)
+  warnings.push(...layout.warnings)
+  const bibliography = await parseBibliography({ paperId, layout, signal })
+  warnings.push(...bibliography.warnings)
+  params.onBibliography?.(bibliography.entries)
+  console.log(`[${paperId}] bibliografía: ${bibliography.entries.length} entradas (${layout.style ?? 'sin estilo'}); tablas: ${pdf.tables?.length ?? 0}`)
+  const bibliographyPages = layout.pages.filter((p) => p.bibliography.trim()).map((p) => p.page)
+  return {
+    paperId,
+    fileName,
+    title: pdf.title,
+    totalPages: pdf.totalPages,
+    llm: describeLlm(),
+    durationMs: Date.now() - started,
+    bibliography: bibliography.entries,
+    tables: pdf.tables?.length ?? 0,
+    bibliographyPages,
+    warnings,
+  }
+}
+
 export async function extractClaims(params: ExtractClaimsParams): Promise<ClaimsReport> {
   const { paperId, fileName, pdf, submission, signal, onProgress } = params
   const started = Date.now()
@@ -103,6 +172,14 @@ export async function extractClaims(params: ExtractClaimsParams): Promise<Claims
   const warnings: string[] = [...(params.warnings ?? [])]
   const seen = new Set<string>()
   let previousSection: string | null = null
+  const pagesByNumber = new Map(pdf.pages.map((p) => [p.page, p]))
+  // Filas de las tablas del artículo, por página: cada una será una afirmación (sin modelo).
+  const tableRowsByPage = new Map<number, { table: PaperTable; row: PaperTableRow }[]>()
+  for (const table of pdf.tables ?? []) {
+    const list = tableRowsByPage.get(table.page) ?? []
+    for (const row of table.rows) list.push({ table, row })
+    tableRowsByPage.set(table.page, list)
+  }
 
   // 1) Localizar la bibliografía (determinista) para saber qué páginas pasan por el modelo.
   const layout = findBibliography(pdf.pages)
@@ -151,7 +228,8 @@ export async function extractClaims(params: ExtractClaimsParams): Promise<Claims
     console.log(`[${paperId}] analizando página ${page}/${pdf.totalPages}...`)
     await onProgress?.({ type: 'page-start', page })
 
-    let llmClaims: z.infer<typeof llmClaimSchema>[]
+    let llmClaims: z.infer<typeof llmClaimSchema>[] = []
+    let failure: string | null = null
     try {
       const result = await requestPageClaims(
         { title: pdf.title, page, totalPages: pdf.totalPages, previousSection, text: pageText },
@@ -161,14 +239,24 @@ export async function extractClaims(params: ExtractClaimsParams): Promise<Claims
       if (result.discarded > 0) warnings.push(`Page ${page}: ${result.discarded} malformed claim(s) discarded`)
     } catch (error) {
       if (signal?.aborted) throw error
-      const reason = error instanceof Error ? error.message : String(error)
-      warnings.push(`Page ${page}: ${reason}`)
-      await finishPage({ page, status: 'failed', reason, claims: 0, ...entriesOnPage, durationMs: Date.now() - pageStarted })
-      continue
+      failure = error instanceof Error ? error.message : String(error)
+      warnings.push(`Page ${page}: ${failure}`)
     }
+
+    // Filas de tabla de esta página cuya cita está en el texto analizado (fuera de la bibliografía).
+    const tableRows = (tableRowsByPage.get(page) ?? [])
+      .map((r) => ({ ...r, quoteMatch: matchQuote(r.row.quote, text), main: false }))
+      .filter((r) => r.quoteMatch !== 'not_found')
+    const rowsByQuote = new Map(tableRows.map((r) => [quoteKey(r.row.quote), r]))
 
     const pageClaims: Claim[] = []
     for (const raw of llmClaims) {
+      // El modelo copió una fila de tabla: se sustituye por la afirmación (estructurada) de esa fila.
+      const row = rowsByQuote.get(quoteKey(raw.quote))
+      if (row) {
+        if (raw.importance === 'main') row.main = true
+        continue
+      }
       const key = normalizeForMatch(raw.statement)
       if (seen.has(key)) continue
       seen.add(key)
@@ -180,15 +268,19 @@ export async function extractClaims(params: ExtractClaimsParams): Promise<Claims
         continue
       }
 
-      const section = raw.section?.trim() || previousSection
+      // El modelo a veces rellena la sección con "unknown"/"none": se trata como sin sección.
+      const section = cleanSection(raw.section) || previousSection
       const references = collectClaimReferences(raw.quote, raw.evidence, text)
       const id = `${paperId}-C${String(claims.length + 1).padStart(3, '0')}`
+      // Markdown: la línea del .md donde empieza la cita (si no se localiza, el inicio del tramo).
+      const source = pagesByNumber.get(page)
+      const line = typeof source?.startLine === 'number' ? (quoteLineInPage(source, raw.quote) ?? source.startLine) : undefined
       const claim: Claim = {
         id,
         paperId,
         page,
         section,
-        location: formatLocation(page, section, references),
+        location: formatLocation(page, section, references, line),
         type: raw.type,
         importance: raw.importance,
         statement: raw.statement.trim(),
@@ -196,18 +288,44 @@ export async function extractClaims(params: ExtractClaimsParams): Promise<Claims
         quoteMatch,
         references,
         citedReferences: linkCitations(id, raw.quote, references),
+        ...(line !== undefined ? { line } : {}),
       }
       claims.push(claim)
       pageClaims.push(claim)
     }
 
-    const lastSection = llmClaims.findLast((c) => c.section?.trim())?.section?.trim()
+    // Una afirmación por fila de tabla (determinista), tras las del modelo de la misma página.
+    for (const r of tableRows) {
+      const id = `${paperId}-C${String(claims.length + 1).padStart(3, '0')}`
+      const claim = tableRowClaim({ id, paperId, page, pageText: text, source: pagesByNumber.get(page), ...r, linkCitations })
+      const key = normalizeForMatch(claim.statement)
+      if (seen.has(key)) continue
+      seen.add(key)
+      claims.push(claim)
+      pageClaims.push(claim)
+    }
+
+    const lastSection = cleanSection(llmClaims.findLast((c) => cleanSection(c.section))?.section)
     if (lastSection) previousSection = lastSection
 
     const durationMs = Date.now() - pageStarted
+    if (failure !== null) {
+      await finishPage({ page, status: 'failed', reason: failure, claims: pageClaims.length, ...entriesOnPage, durationMs }, pageClaims)
+      continue
+    }
     await finishPage({ page, status: 'analyzed', claims: pageClaims.length, ...entriesOnPage, durationMs }, pageClaims)
     console.log(`[${paperId}] página ${page}: ${pageClaims.length} afirmaciones (${(durationMs / 1000).toFixed(1)}s)`)
   }
+
+  // Filas de una tabla que cita una afirmación principal ("Table 2 shows…"): también son principales.
+  const mainTables = new Set(claims.filter((c) => !c.tableRow && c.importance === 'main').flatMap((c) => c.references.tables))
+  for (const c of claims) {
+    if (c.tableRow && c.importance !== 'main' && c.references.tables.some((t) => mainTables.has(t) && c.tableRow!.table.startsWith(t))) {
+      c.importance = 'main'
+    }
+  }
+  const fromTables = claims.filter((c) => c.tableRow).length
+  if (fromTables > 0) console.log(`[${paperId}] ${fromTables} afirmaciones a partir de filas de tablas`)
 
   const analyzed = pageReports.filter((p) => p.status === 'analyzed' || p.status === 'failed')
   if (analyzed.length > 0 && analyzed.every((p) => p.status === 'failed')) {
@@ -235,6 +353,60 @@ export async function extractClaims(params: ExtractClaimsParams): Promise<Claims
 }
 
 export class LlmUnavailableError extends Error {}
+
+/** Clave para comparar citas: sin mayúsculas, espacios ni puntuación final. */
+function quoteKey(quote: string): string {
+  return normalizeForMatch(quote).replace(/[\s.;,:]+$/, '')
+}
+
+const MAX_LOCATION_TITLE = 80
+
+export type TableRowClaimInput = {
+  id: string
+  paperId: string
+  page: number
+  /** Texto analizado de la página (sin la bibliografía). */
+  pageText: string
+  source: PdfPage | undefined
+  table: PaperTable
+  row: PaperTableRow
+  quoteMatch: QuoteMatch
+  /** Una afirmación principal del modelo era esta misma fila. */
+  main: boolean
+  linkCitations: (claimId: string, quote: string, refs: References) => string[]
+}
+
+/**
+ * Afirmación a partir de una fila de tabla: "Título — Acción: n = 57; Proporción satisfecha = 64.9%".
+ * Su cita es la fila tal como aparece en la página y `tableRow` conserva la estructura (celda → cabecera)
+ * para que la verificación de datos compare cada valor con su magnitud.
+ */
+export function tableRowClaim(input: TableRowClaimInput): Claim {
+  const { id, paperId, page, pageText, source, table, row, quoteMatch } = input
+  const cells = row.cells.filter((c) => c.value.trim() && !/^[-–—]$/.test(c.value.trim()))
+  const references = collectClaimReferences(row.quote, [], pageText)
+  if (table.label && !references.tables.includes(table.label)) references.tables.unshift(table.label)
+  const line = row.line ?? (typeof source?.startLine === 'number' ? (quoteLineInPage(source, row.quote) ?? source.startLine) : undefined)
+  // En la ubicación, el título (recortado) y las tablas que este no nombra ya.
+  const shortTitle = table.title.length > MAX_LOCATION_TITLE ? `${table.title.slice(0, MAX_LOCATION_TITLE - 1).trimEnd()}…` : table.title
+  const locationRefs = { ...references, tables: references.tables.filter((t) => !table.title.startsWith(t)) }
+  return {
+    id,
+    paperId,
+    page,
+    section: table.title,
+    location: formatLocation(page, shortTitle, locationRefs, line),
+    type: 'result',
+    importance: input.main ? 'main' : 'secondary',
+    statement: `${table.title} — ${row.label}: ${cells.map((c) => `${c.header} = ${c.value}`).join('; ')}`,
+    quote: row.quote,
+    quoteMatch,
+    references,
+    citedReferences: input.linkCitations(id, row.quote, references),
+    ...(line !== undefined ? { line } : {}),
+    tableRow: { table: table.title, labelHeader: table.labelHeader, label: row.label, cells },
+  }
+}
 
 async function requestPageClaims(input: Parameters<typeof buildClaimsUserPrompt>[0], signal?: AbortSignal) {
   let lastError: unknown
@@ -301,6 +473,11 @@ function planPages(layout: BibliographyLayout): PlannedPage[] {
   })
 }
 
+function cleanSection(section: string | null | undefined): string | null {
+  const s = section?.trim()
+  return s && !/^(?:unknown|none|n\/?a|null|not specified|-)$/i.test(s) ? s : null
+}
+
 function matchQuote(quote: string, pageText: string): QuoteMatch {
   const q = normalizeForMatch(quote)
   const p = normalizeForMatch(pageText)
@@ -314,8 +491,9 @@ function matchQuote(quote: string, pageText: string): QuoteMatch {
   return hits / quoteWords.length >= 0.85 ? 'approximate' : 'not_found'
 }
 
-function formatLocation(page: number, section: string | null, refs: References): string {
-  const parts = [`p. ${page}`]
+/** "p. 3, § Results, Table 2" (PDF) o "line 120, § Results, Table 2" (Markdown). */
+export function formatLocation(page: number, section: string | null, refs: References, line?: number): string {
+  const parts = [line !== undefined ? `line ${line}` : `p. ${page}`]
   if (section) parts.push(`§ ${section}`)
   parts.push(...refs.figures, ...refs.tables, ...refs.supplementary)
   return parts.join(', ')

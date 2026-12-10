@@ -50,9 +50,41 @@ export function createLlmAsker(options: { label: string; maxConsecutiveFailures?
   return { ask, calls: () => calls }
 }
 
+/**
+ * JSON de una respuesta sin salida estructurada: tal cual, sin cercas de código ("```json") o, si hay texto
+ * alrededor, del primer "{" al último "}".
+ */
+export function parseJsonLoose(raw: string): unknown {
+  const text = raw.trim()
+  try {
+    return JSON.parse(text)
+  } catch {
+    // Sigue con las alternativas.
+  }
+  const unfenced = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  try {
+    return JSON.parse(unfenced)
+  } catch {
+    // Sigue con las alternativas.
+  }
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start >= 0 && end > start) return JSON.parse(text.slice(start, end + 1))
+  throw new Error(`The model did not return JSON: ${text.slice(0, 200)}`)
+}
+
 /** ¿Está la cita del modelo literalmente en el texto (salvo espacios, comillas y guiones)? Devuelve la cita limpia o null. */
 export function verifyQuote(quote: string, source: string, minLength = 8): string | null {
   const q = quote.trim().replace(/^["'“]|["'”]$/g, '').trim()
   if (q.length < minLength) return null
-  return normalizeForMatch(source).includes(normalizeForMatch(q)) ? q : null
+  if (normalizeForMatch(source).includes(normalizeForMatch(q))) return q
+  // Texto de PDF con palabras partidas al final de línea ya convertidas en espacio ("dia- betes"):
+  // se compara solo por letras y cifras (las mismas, en el mismo orden), sin puntuación ni partiduras.
+  return looseText(source).includes(looseText(q)) ? q : null
+}
+
+function looseText(text: string): string {
+  return normalizeForMatch(text)
+    .replace(/(\p{L})- (\p{Ll})/gu, '$1$2')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
 }

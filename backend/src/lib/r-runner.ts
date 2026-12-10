@@ -204,7 +204,8 @@ export function rString(value: string): string {
 }
 
 export function rEnv(libDir: string): NodeJS.ProcessEnv {
-  return { ...process.env, R_LIBS_USER: libDir }
+  // LANGUAGE=en: mensajes de error de R en inglés, como el resto del dossier.
+  return { ...process.env, R_LIBS_USER: libDir, LANGUAGE: 'en' }
 }
 
 /** Paquetes de `wanted` que no están instalados (ni en la librería privada ni en las del sistema). */
@@ -268,7 +269,8 @@ export type AttributedLine = {
   /** Línea del log (1-based). */
   line: number
   text: string
-  kind: 'echo' | 'output'
+  /** 'traceback': traceback de Python (no se usa para buscar números). */
+  kind: 'echo' | 'output' | 'traceback'
   /** Línea del script que produjo la salida (o la línea de código si es eco). */
   scriptLine: number | null
 }

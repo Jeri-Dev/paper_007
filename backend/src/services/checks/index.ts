@@ -4,7 +4,11 @@ import { runReferencesCheck } from './references.js'
 import type { Check, CheckKind } from './types.js'
 import { runWebCheck } from './web.js'
 
-/** Orden de ejecución: la búsqueda web va al final porque usa los hallazgos anteriores. */
+/**
+ * Registro de las verificaciones v2/v3 (legacy). El flujo v4 (reviews/pipeline.ts) ya no lo usa: solo
+ * ejecuta la verificación de datos (runDataCheck) a través de reviews/v4-deps.ts; internal y web
+ * quedan fuera del flujo y references se sustituye por verify/references.ts (solo URLs de referencias).
+ */
 export const CHECKS: { kind: CheckKind; run: Check }[] = [
   { kind: 'internal', run: runInternalCheck },
   { kind: 'references', run: runReferencesCheck },

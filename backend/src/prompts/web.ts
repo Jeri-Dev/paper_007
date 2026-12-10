@@ -1,4 +1,5 @@
 // Prompts de la verificación web: consultas de búsqueda y juicio de una afirmación con las fuentes.
+// El vocabulario del juez (supported/contradicted/unverifiable) se traduce en checks/web.ts a los tres estados de CONTRACT v2.1.
 
 export const WEB_QUERY_SYSTEM_PROMPT = `You write web search queries to fact-check claims from a scientific paper.
 For each numbered claim write ONE short query (4 to 10 words) with its key terms: names, methods, datasets, quantities.

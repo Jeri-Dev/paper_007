@@ -10,6 +10,8 @@ export type FileKind =
   | 'csv'
   | 'xlsx'
   | 'r-script'
+  /** Scripts de Python (.py): se ejecutan en la verificación de datos como los de R. */
+  | 'python-script'
   | 'markdown'
   /** Otros datos que pueden leer los scripts (.rds, .RData, .rda, .xls, .json, .txt): se guardan pero no se inspeccionan. */
   | 'data-other'
@@ -24,6 +26,9 @@ export type XlsxInfo = { sheets: { name: string; columns: string[]; rowCount: nu
 
 export type MarkdownInfo = { lines: number; headings: string[] }
 
+/** `imports`: módulos de nivel superior importados (únicos, ordenados), p. ej. "pandas", "sklearn". */
+export type PythonScriptInfo = { lines: number; imports: string[]; dataFiles: RDataFile[] }
+
 export type SubmissionFile = {
   /** Ruta relativa dentro de la carpeta, con separadores '/'. */
   path: string
@@ -32,11 +37,12 @@ export type SubmissionFile = {
   csv?: CsvInfo
   xlsx?: XlsxInfo
   r?: RScriptInfo
+  python?: PythonScriptInfo
   markdown?: MarkdownInfo
 }
 
 /** Tipo provisional por extensión; los PDF se separan después en artículo / suplemento. */
-export type UploadKind = 'pdf' | 'csv' | 'xlsx' | 'r-script' | 'markdown' | 'data-other'
+export type UploadKind = 'pdf' | 'csv' | 'xlsx' | 'r-script' | 'python-script' | 'markdown' | 'data-other'
 
 const KIND_BY_EXTENSION: Record<string, UploadKind> = {
   '.pdf': 'pdf',
@@ -45,6 +51,7 @@ const KIND_BY_EXTENSION: Record<string, UploadKind> = {
   '.xlsx': 'xlsx',
   '.r': 'r-script',
   '.rmd': 'r-script',
+  '.py': 'python-script',
   '.md': 'markdown',
   '.markdown': 'markdown',
   '.rds': 'data-other',
@@ -319,6 +326,218 @@ function argumentsOf(line: string, start: number): { start: number; text: string
     else if (ch === ')' && --depth === 0) return { start, text: line.slice(start, i) }
   }
   return { start, text: line.slice(start) }
+}
+
+// --- Python ---
+
+type PyString = { start: number; end: number; value: string; fString: boolean }
+
+/**
+ * Separa un script de Python en código y literales: `code` tiene la misma longitud que el texto, con
+ * comentarios y contenido de las cadenas en blanco (se conservan comillas y saltos de línea), así las
+ * posiciones y las líneas siguen valiendo. Entiende prefijos (r, b, f, rb...) y comillas triples.
+ */
+function scanPython(text: string): { code: string; strings: PyString[] } {
+  const out: string[] = []
+  const strings: PyString[] = []
+  const n = text.length
+  let i = 0
+  let plain = 0
+  const flush = (to: number) => {
+    if (to > plain) out.push(text.slice(plain, to))
+  }
+  while (i < n) {
+    const ch = text[i]!
+    if (ch === '#') {
+      const nl = text.indexOf('\n', i)
+      const stop = nl === -1 ? n : nl
+      flush(i)
+      out.push(' '.repeat(stop - i))
+      i = plain = stop
+      continue
+    }
+    if (ch !== '"' && ch !== "'") {
+      i++
+      continue
+    }
+    // Prefijo (r, f, b, rb, fr...) pegado a la comilla y que no forma parte de un identificador.
+    let p = i
+    while (p > 0 && i - p < 2 && /[rRbBuUfF]/.test(text[p - 1]!)) p--
+    if (p > 0 && /\w/.test(text[p - 1]!)) p = i
+    const prefix = text.slice(p, i).toLowerCase()
+    const triple = text.startsWith(ch.repeat(3), i)
+    const q = triple ? ch.repeat(3) : ch
+    let j = i + q.length
+    let value = ''
+    let closed = false
+    while (j < n) {
+      if (text[j] === '\\') {
+        value += text.slice(j, j + 2)
+        j += 2
+        continue
+      }
+      if (text.startsWith(q, j)) {
+        closed = true
+        break
+      }
+      if (!triple && text[j] === '\n') break // cadena sin cerrar
+      value += text[j]
+      j++
+    }
+    const end = Math.min(n, closed ? j + q.length : j)
+    if (!prefix.includes('r')) value = value.replace(/\\(["'\\])/g, '$1')
+    strings.push({ start: p, end, value, fString: prefix.includes('f') })
+    flush(i)
+    const body = text.slice(i, end).replace(/[^\n]/g, ' ')
+    out.push(closed && end - i >= 2 ? `${ch}${body.slice(1, -1)}${ch}` : `${ch}${body.slice(1)}`)
+    i = plain = end
+  }
+  flush(n)
+  return { code: out.join(''), strings }
+}
+
+export type PythonImport = {
+  /** Módulo tal como se escribe ("pandas", "sklearn.linear_model"; con puntos iniciales si es relativo: ".helpers"). */
+  module: string
+  /** Nombres de `from x import a, b` ([] en `import x`). */
+  names: string[]
+  line: number
+}
+
+/** Sentencias `import x`, `import a.b as c, d` y `from x import y` (también relativas), fuera de comentarios y cadenas. */
+export function pythonImports(text: string): PythonImport[] {
+  const { code } = scanPython(text.replace(/\r\n?/g, '\n'))
+  const lines = code.split('\n')
+  const result: PythonImport[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const first = i
+    let logical = lines[i]!
+    // Continuación con barra invertida o paréntesis abiertos ("from x import (\n a,\n b)").
+    while (i + 1 < lines.length && (/\\\s*$/.test(logical) || depthOf(logical) > 0)) logical = `${logical.replace(/\\\s*$/, '')} ${lines[++i]!}`
+    for (const statement of logical.split(';')) {
+      const plain = /^\s*import\s+(.+)$/.exec(statement)
+      if (plain) {
+        for (const part of plain[1]!.split(',')) {
+          const name = /^\s*([A-Za-z_][\w.]*)/.exec(part)?.[1]
+          if (name) result.push({ module: name, names: [], line: first + 1 })
+        }
+        continue
+      }
+      const from = /^\s*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\s+\(?([^)]*)\)?/.exec(statement)
+      if (from && (from[1] || from[2])) {
+        const names = from[3]!
+          .split(',')
+          .map((s) => /^\s*([A-Za-z_]\w*|\*)/.exec(s)?.[1])
+          .filter((s): s is string => Boolean(s))
+        result.push({ module: `${from[1]}${from[2] ?? ''}`, names, line: first + 1 })
+      }
+    }
+  }
+  return result
+}
+
+function depthOf(code: string): number {
+  let depth = 0
+  for (const ch of code) {
+    if (ch === '(' || ch === '[' || ch === '{') depth++
+    else if (ch === ')' || ch === ']' || ch === '}') depth--
+  }
+  return depth
+}
+
+const PY_DATA_EXTENSIONS = /\.(?:csv|tsv|txt|xlsx|xls|json|parquet|feather|pkl|pickle|npy|npz|h5|hdf5|dta|sav|rds|rdata|rda|dat)$/i
+/** Llamadas que reciben rutas de datos (también calificadas: pd.read_csv, np.loadtxt, os.path.join). */
+const PY_READ_CALLS =
+  /(?<![\w.])((?:[A-Za-z_]\w*\.)*)(read_csv|read_excel|read_table|read_parquet|read_json|read_feather|read_pickle|read_stata|read_spss|read_fwf|read_hdf|loadtxt|genfromtxt|load|open|Path|PurePath|join)\s*\(/g
+/** Escrituras: sus rutas son salidas, no datos de entrada. */
+const PY_WRITE_CALLS =
+  /(?:\.\s*(?:to_csv|to_excel|to_parquet|to_json|to_pickle|to_feather|to_stata|to_hdf|to_latex|to_markdown|to_html|savefig|write_text|write_bytes)|\b(?:np|numpy)\.(?:savetxt|save|savez|savez_compressed)|\b(?:json|pickle|joblib)\.dump|\bsavefig)\s*\(/g
+
+/**
+ * Líneas, módulos importados y archivos de datos de un script de Python (como `inspectRScript`):
+ * literales con extensión de datos pasados a pd.read_*, np.loadtxt/genfromtxt/load, open(), Path()
+ * u os.path.join(), aunque la llamada ocupe varias líneas, y rutas asignadas a variables.
+ */
+export function inspectPythonScript(text: string, scriptPath: string, submittedPaths: string[]): PythonScriptInfo {
+  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const lines = normalized.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  const { code, strings } = scanPython(normalized)
+
+  const imports = new Set<string>()
+  for (const imp of pythonImports(normalized)) {
+    if (imp.module.startsWith('.')) continue // relativo: módulo local
+    imports.add(imp.module.split('.')[0]!)
+  }
+
+  const lineStarts = [0]
+  for (let i = 0; i < code.length; i++) if (code[i] === '\n') lineStarts.push(i + 1)
+  const lineOf = (offset: number) => {
+    let lo = 0
+    let hi = lineStarts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (lineStarts[mid]! <= offset) lo = mid
+      else hi = mid - 1
+    }
+    return lo + 1
+  }
+  const literalsIn = (from: number, to: number) => strings.filter((s) => s.start >= from && s.end <= to && !s.fString)
+
+  const dataFiles: RDataFile[] = []
+  const seen = new Set<string>()
+  const add = (path: string, line: number) => {
+    const key = `${line}\u0000${path}`
+    if (seen.has(key)) return
+    seen.add(key)
+    dataFiles.push({ path, line, found: isSubmitted(path, scriptPath, submittedPaths) })
+  }
+  const consumed = new Set<number>()
+
+  // Escrituras (to_csv, savefig, np.save...): sus literales no son datos de entrada.
+  for (const m of code.matchAll(PY_WRITE_CALLS)) {
+    const args = argumentsOf(code, m.index + m[0].length)
+    for (const s of literalsIn(m.index, args.start + args.text.length)) consumed.add(s.start)
+  }
+
+  for (const m of code.matchAll(PY_READ_CALLS)) {
+    const qualifier = m[1]!
+    const fn = m[2]!
+    if (fn === 'join' && !/(?:^|\.)path\.$/.test(qualifier)) continue // ", ".join(...) no es una ruta
+    if (fn === 'load' && !/^(?:np|numpy)\.$/.test(qualifier)) continue
+    const args = argumentsOf(code, m.index + m[0].length)
+    const end = args.start + args.text.length
+    const literals = literalsIn(args.start, end).filter((s) => !consumed.has(s.start))
+    if (literals.length === 0) continue
+    // open(ruta, "w"): salida.
+    if (fn === 'open' && literals.some((s, k) => k > 0 && /^[rbt+]*[wax][rbt+]*$/.test(s.value))) {
+      for (const s of literals) consumed.add(s.start)
+      continue
+    }
+    const line = lineOf(m.index)
+    literals.forEach((s, k) => {
+      if (!PY_DATA_EXTENSIONS.test(s.value)) return
+      // Segmentos anteriores unidos por ',' (os.path.join, Path) o '/' (Path("data") / "x.csv") → "data/x.csv".
+      const parts = [s.value]
+      for (let p = k - 1; p >= 0; p--) {
+        const prev = literals[p]!
+        if (PY_DATA_EXTENSIONS.test(prev.value) || !/^[\s)]*[,/]\s*(?:(?:Path|PurePath)\s*\(\s*)?$/.test(code.slice(prev.end, literals[p + 1]!.start))) break
+        parts.unshift(prev.value.replace(/[\\/]+$/, ''))
+      }
+      add(parts.join('/'), line)
+    })
+    for (const s of literals) consumed.add(s.start)
+  }
+
+  // Rutas asignadas a variables: `DATA = "data/x.csv"` (no se cuentan comparaciones "==").
+  for (const s of strings) {
+    if (consumed.has(s.start) || s.fString || !PY_DATA_EXTENSIONS.test(s.value)) continue
+    const before = code.slice(lineStarts[lineOf(s.start) - 1]!, s.start)
+    if (/^\s*[A-Za-z_][\w.]*\s*(?::[^=]*)?=\s*$/.test(before)) add(s.value, lineOf(s.start))
+  }
+
+  dataFiles.sort((a, b) => a.line - b.line)
+  return { lines: lines.length, imports: [...imports].sort((a, b) => a.localeCompare(b)), dataFiles }
 }
 
 /** ¿Algún archivo del envío corresponde a la ruta usada en el script? Primero por ruta, después por nombre. */

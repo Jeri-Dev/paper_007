@@ -1,6 +1,7 @@
-// Types mirror the backend contract (CONTRACT.md at the repo root and
-// backend/src/services/checks/types.ts). Keep them in sync by hand.
+// Types mirror the backend contract (CONTRACT.md v4 at the repo root,
+// backend/src/services/review-dossier/types.ts and checks/types.ts). Keep them in sync by hand.
 
+import { translate, type Lang, type Params } from '@/lib/i18n'
 import type { ReviewSubmission } from '@/lib/submission'
 
 export const API_URL = import.meta.env.VITE_API_URL ?? '/api'
@@ -32,20 +33,13 @@ export type Claim = {
   references: References
   /** Ids of the bibliography entries this claim cites. */
   citedReferences: string[]
+  /** Set when the claim was generated from a row of a table in the paper (not by the model). */
+  tableRow?: { table: string; labelHeader: string; label: string; cells: { header: string; value: string }[] }
+  /** 1-based line in the .md where the quote starts (always set for Markdown papers). */
+  line?: number
 }
 
-export type DiscardedClaim = { page: number; statement: string; quote: string; reason: string }
-
-export type PageReport = {
-  page: number
-  status: 'analyzed' | 'skipped' | 'failed' | 'bibliography'
-  reason?: string
-  claims: number
-  durationMs?: number
-  bibliographyEntries?: number
-}
-
-export type FileKind = 'paper' | 'supplementary-pdf' | 'csv' | 'xlsx' | 'r-script' | 'markdown' | 'data-other'
+export type FileKind = 'paper' | 'supplementary-pdf' | 'csv' | 'xlsx' | 'r-script' | 'python-script' | 'markdown' | 'data-other'
 
 export type SubmissionFile = {
   /** Relative path inside the paper's folder, '/' separators. */
@@ -56,219 +50,165 @@ export type SubmissionFile = {
   xlsx?: { sheets: { name: string; columns: string[]; rowCount: number }[] }
   r?: { lines: number; libraries: string[]; dataFiles: { path: string; line: number; found: boolean }[] }
   markdown?: { lines: number; headings: string[] }
+  python?: { lines: number; imports: string[]; dataFiles: { path: string; line: number; found: boolean }[] }
 }
 
 export type Submission = {
   id: string
-  /** Path of the main PDF. */
+  /** Path of the main paper (PDF or Markdown). */
   paperFile: string
   files: SubmissionFile[]
   ignored: { path: string; reason: string }[]
 }
 
-export type BibliographyEntry = {
-  /** e.g. "P001-R012" */
-  id: string
-  /** How the paper cites it: "[12]" or "Vaswani et al., 2017". */
-  key: string
-  number: number | null
-  /** Page where the entry starts. */
-  page: number
-  /** Exact entry text. */
-  raw: string
-  authors: string[]
-  title: string | null
-  year: number | null
-  venue: string | null
-  doi: string | null
-  url: string | null
-  arxivId: string | null
-  /** Ids of the claims citing it. */
-  citedBy: string[]
-}
-
-export type ClaimsReport = {
-  paperId: string
-  fileName: string
-  title: string | null
-  totalPages: number
-  llm: { provider: string; model: string; baseUrl: string }
-  durationMs: number
-  claims: Claim[]
-  discardedClaims: DiscardedClaim[]
-  pages: PageReport[]
-  warnings: string[]
-  submission: Submission
-  bibliography: BibliographyEntry[]
-}
-
 // --- Checks (backend/src/services/checks/types.ts) ---
 
-export type CheckKind = 'internal' | 'references' | 'data' | 'web'
+/** Selectable checks (CONTRACT v4): the paper verification always runs. */
+export type CheckKind = 'references' | 'data'
 
-export type Verdict = 'supported' | 'partially_supported' | 'unsupported' | 'contradicted' | 'unverifiable'
+export type Verdict = 'verified' | 'contradicted' | 'cannot_assess'
 
-export type Severity = 'info' | 'minor' | 'major' | 'critical'
-
-/** Where the evidence is. Every finding has at least one. `quote` is verbatim from that source. */
+/** Where the evidence is. `quote` is verbatim from that source. */
 export type SourceLocation =
-  | { type: 'paper'; page: number; section?: string | null; figure?: string; table?: string; quote?: string }
+  | { type: 'paper'; page: number; line?: number; section?: string | null; figure?: string; table?: string; quote?: string }
   | { type: 'supplement'; path: string; page: number; quote?: string }
   | { type: 'reference'; entryId: string; key: string; url?: string | null; title?: string | null; quote?: string }
   | { type: 'file'; path: string; line?: number; sheet?: string; column?: string; quote?: string }
   | { type: 'web'; url: string; title?: string; quote?: string }
 
-export type Finding = {
-  /** `${paperId}-F001` */
-  id: string
-  check: CheckKind
-  /** Affected claims ([] for a finding about the paper as a whole). */
-  claimIds: string[]
+// --- Dossier v4 (CONTRACT v4; backend/src/services/review-dossier/types.ts) ---
+
+/** A main claim of the paper (numbered). */
+export type MainClaim = Claim & { number: number }
+
+/** Traceable citation: paper ID + exact location. `label` is preformatted ("P001 · p. 5 · § Results · Table 2"). */
+export type Citation = {
+  paperId: string
+  location: SourceLocation & { row?: string; column?: string; table?: string; figure?: string }
+  /** Verbatim fragment of the source (validated). */
+  quote?: string
+  label: string
+}
+
+export type EvidenceKind = 'paper' | 'supplement' | 'correction' | 'data' | 'code' | 'reference'
+
+/** Verification of a main claim ("Evidence verification" section). */
+export type ClaimVerification = {
+  claimId: string
+  number: number
   verdict: Verdict
-  severity: Severity
-  title: string
-  detail: string
-  sources: SourceLocation[]
+  /** 1–2 sentences explaining the verdict. */
+  rationale: string
+  citations: Citation[]
+  evidenceKinds: EvidenceKind[]
 }
 
-export type InternalArtifacts = {
-  support: { claimId: string; status: 'supported' | 'weak' | 'none'; sources: SourceLocation[] }[]
-  comparedPairs: number
+/** "Data and code check" section. */
+export type DataCodeCheck = {
+  provided: { data: string[]; code: string[] }
+  verified: { text: string; citations: Citation[] }[]
+  failed: { text: string; citations: Citation[] }[]
+  notRun: { text: string; reason: string }[]
 }
 
-export type ReferenceLookup = {
+/** "Reporting gaps": documented problems kept separate from missing information. */
+export type ReportingGaps = {
+  documentedProblems: { text: string; citations: Citation[] }[]
+  missingInformation: { text: string; citations?: Citation[] }[]
+}
+
+export type Decision = 'accept' | 'minor_revision' | 'major_revision' | 'reject'
+
+export type Confidence = 'low' | 'medium' | 'high'
+
+export type Recommendation = {
+  decision: Decision
+  confidence: Confidence
+  /** 1–3 sentences. */
+  rationale: string
+  counts: Record<Verdict, number>
+  /** cannot_assess / main claims (0–1). */
+  cannotAssessShare: number
+}
+
+/** Reference cited by the main claims and fetched through its URL/DOI/arXiv id. */
+export type ReferenceLookupV4 = {
   entryId: string
-  status: 'found' | 'mismatch' | 'not_found' | 'skipped' | 'error'
-  source: 'crossref' | 'arxiv' | 'openalex' | 'semantic_scholar' | null
-  matched: {
-    title: string | null
-    year: number | null
-    authors: string[]
-    venue: string | null
-    doi: string | null
-    url: string | null
-    abstract: string | null
-  } | null
-  /** e.g. "year 2016 vs 2017" */
-  mismatches: string[]
-  attributions: { claimId: string; verdict: Verdict; explanation: string }[]
+  key: string
+  url: string | null
+  status: 'fetched' | 'failed' | 'no_url'
+  claimIds: string[]
+  note?: string
 }
 
-export type ReferencesArtifacts = { lookups: ReferenceLookup[] }
-
-export type RRun = {
-  script: string
-  status: 'ok' | 'error' | 'timeout' | 'skipped'
-  exitCode: number | null
-  durationMs: number
-  /** Trimmed output (last ~20k characters). */
-  stdout: string
-  stderr: string
-  /** Files created or modified by the script (relative to the paper's folder). */
-  outputs: string[]
-  installedPackages: string[]
-  missingPackages: string[]
-  reason?: string
-  /** Full log (stdout + stderr), relative to the paper folder. */
-  logPath?: string
-  /** Line of the full log where `stdout` starts (file+line sources point at the full log). */
-  stdoutStartLine?: number
-}
-
-export type ColumnStats = {
-  name: string
-  type: 'numeric' | 'text'
-  count: number
-  missing: number
-  mean?: number
-  sd?: number
-  min?: number
-  max?: number
-  median?: number
-  levels?: { value: string; count: number; percent: number }[]
-}
-
-export type DatasetStats = { path: string; sheet?: string; rowCount: number; columns: ColumnStats[] }
-
-export type NumberMatch = {
-  claimId: string
-  /** The number as written in the claim. */
-  value: string
-  source: SourceLocation
-}
-
-export type DataArtifacts = {
-  rAvailable: boolean
-  rVersion: string | null
-  runs: RRun[]
-  datasets: DatasetStats[]
-  matches: NumberMatch[]
-}
-
-export type WebArtifacts = {
-  provider: string
-  queries: { claimId: string; query: string; results: { title: string; url: string; snippet: string }[] }[]
-}
-
-export type CheckArtifacts = {
-  internal: InternalArtifacts
-  references: ReferencesArtifacts
-  data: DataArtifacts
-  web: WebArtifacts
-}
-
-// --- Dossier and collection summary (CONTRACT §3) ---
-
-export type ClaimAssessment = {
-  claimId: string
-  verdict: Verdict
-  confidence: 'low' | 'medium' | 'high'
-  findingIds: string[]
-  summary: string
-}
-
-export type CheckSummary = {
-  status: 'completed' | 'skipped' | 'failed'
-  reason?: string
-  durationMs: number
-  findings: number
-  artifacts?: unknown
-}
-
-export type PaperDossier = {
+export type ReviewDossierV4 = {
+  version: 4
   reviewId: string
   paperId: string
   title: string | null
   generatedAt: string
-  claimsReport: ClaimsReport
-  findings: Finding[]
-  assessments: ClaimAssessment[]
-  checks: Record<CheckKind, CheckSummary>
-  counts: Record<Verdict, number>
-  overview: string
+  model: { provider: string; model: string }
+  /** What the paper claims, ≤ 150 words. */
+  summary: string
+  mainClaims: MainClaim[]
+  verification: ClaimVerification[]
+  dataCode: DataCodeCheck
+  reportingGaps: ReportingGaps
+  questions: string[]
+  recommendation: Recommendation
+  references: ReferenceLookupV4[]
 }
+
+/** A dossier written before v4: only its identity is read; it is shown as legacy. */
+export type LegacyDossier = {
+  version?: undefined
+  reviewId: string
+  paperId: string
+  title: string | null
+  generatedAt: string
+  [key: string]: unknown
+}
+
+/** What `GET /reviews/:id/papers/:paperId` returns. */
+export type PaperDossier = ReviewDossierV4 | LegacyDossier
+
+export type PaperFormat = 'pdf' | 'markdown'
 
 export type PaperStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
 
-export type CollectionSummary = {
+export type CollectionSummaryV4 = {
+  version: 4
   generatedAt: string
   papers: {
     paperId: string
     title: string | null
     status: PaperStatus
+    decision: Decision | null
+    confidence: Confidence | null
     counts: Record<Verdict, number> | null
-    topIssues: string[]
+    /** One sentence with the essentials of the dossier. */
+    oneLine: string
   }[]
-  totals: Record<Verdict, number>
-  highlights: string[]
+  /** Short paragraph about the collection. */
+  overview: string
   markdown: string
 }
 
-// --- Review jobs (CONTRACT §1) ---
+/** Summary of a review made before v4 (shown as legacy: only its summary.md is offered). */
+export type LegacyCollectionSummary = { version?: undefined; generatedAt: string; [key: string]: unknown }
+
+export type CollectionSummary = CollectionSummaryV4 | LegacyCollectionSummary
+
+// --- Review jobs (CONTRACT §1, v4.1) ---
 
 export type ReviewStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
 
-export type StageName = 'extract' | 'internal' | 'references' | 'data' | 'web' | 'dossier'
+export type StageName = 'extract' | 'claims' | 'evidence' | 'paper' | 'references' | 'data' | 'dossier'
+
+/** Stages of reviews made before v4 (only shown in their steppers). */
+export type LegacyStageName = 'internal' | 'web' | 'audit'
+
+export type AnyStageName = StageName | LegacyStageName
 
 export type StageState = {
   status: 'pending' | 'running' | 'completed' | 'skipped' | 'failed'
@@ -284,7 +224,7 @@ export type PaperState = {
   title: string | null
   paperFile: string
   status: PaperStatus
-  stages: Record<StageName, StageState>
+  stages: Partial<Record<AnyStageName, StageState>>
   extraction: {
     totalPages: number
     pagesToAnalyze: number
@@ -293,11 +233,19 @@ export type PaperState = {
     claims: number
     bibliography: number
   } | null
-  /** Last 3, for the live preview. */
-  latestClaims: { id: string; page: number; statement: string }[]
+  /** Last 3, for the live preview. `line` is set for Markdown papers. */
+  latestClaims: { id: string; page: number; line?: number; statement: string }[]
   submission: Submission | null
+  /** Final verdict counts of the main claims once the dossier exists. */
   counts: Record<Verdict, number> | null
+  decision: Decision | null
+  confidence: Confidence | null
+  /** Number of main claims (0 until extracted). */
+  mainClaims: number
+  paperFormat: PaperFormat
   error?: string
+  /** Set by `normalizeReview`: a paper reviewed before v4 (its old results are not shown). */
+  legacy?: boolean
 }
 
 export type ReviewState = {
@@ -305,24 +253,31 @@ export type ReviewState = {
   createdAt: string
   updatedAt: string
   status: ReviewStatus
+  /** Checks selected for this review (the paper verification always runs). */
+  checks: CheckKind[]
   papers: PaperState[]
   summary: CollectionSummary | null
+  /** Re-evaluation: id of the review whose files were reused. */
+  basedOn?: string
   error?: string
 }
 
-export type ReviewListItem = Pick<ReviewState, 'id' | 'createdAt' | 'updatedAt' | 'status'> & {
+export type ReviewListItem = Pick<ReviewState, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'basedOn'> & {
   papers: { paperId: string; title: string | null; status: PaperStatus }[]
 }
 
 export type ReviewEvent = { type: 'state'; review: ReviewState } | { type: 'end'; review: ReviewState }
 
-export const STAGES: StageName[] = ['extract', 'internal', 'references', 'data', 'web', 'dossier']
+export const STAGES: StageName[] = ['extract', 'claims', 'evidence', 'data', 'paper', 'references', 'dossier']
 
-export const CHECK_KINDS: CheckKind[] = ['internal', 'references', 'data', 'web']
+/** Every stage name ever used, in pipeline order (legacy reviews keep their own steppers). */
+export const ALL_STAGES: AnyStageName[] = ['extract', 'claims', 'evidence', 'paper', 'internal', 'references', 'data', 'web', 'audit', 'dossier']
 
-export const VERDICTS: Verdict[] = ['supported', 'partially_supported', 'unsupported', 'contradicted', 'unverifiable']
+export const CHECK_KINDS: CheckKind[] = ['references', 'data']
 
-export const SEVERITIES: Severity[] = ['critical', 'major', 'minor', 'info']
+export const VERDICTS: Verdict[] = ['verified', 'contradicted', 'cannot_assess']
+
+export const DECISIONS: Decision[] = ['accept', 'minor_revision', 'major_revision', 'reject']
 
 export const isFinalStatus = (status: ReviewStatus) => status !== 'queued' && status !== 'running'
 
@@ -334,7 +289,6 @@ export const reviewUrl = (reviewId: string) => `${API_URL}/reviews/${seg(reviewI
 export const paperUrl = (reviewId: string, paperId: string) => `${reviewUrl(reviewId)}/papers/${seg(paperId)}`
 export const summaryMdUrl = (reviewId: string) => `${reviewUrl(reviewId)}/summary.md`
 export const dossierMdUrl = (reviewId: string, paperId: string) => `${paperUrl(reviewId, paperId)}/dossier.md`
-
 /** Raw uploaded file, with an optional `#page=N` for PDFs. */
 export function fileUrl(reviewId: string, paperId: string, path: string, page?: number): string {
   const encoded = path.split('/').filter(Boolean).map(seg).join('/')
@@ -357,22 +311,40 @@ export function safeHttpUrl(url: string | null | undefined): string | null {
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  /** For messages built here: the English template (the i18n key) and its params, so the UI can translate them. */
+  template?: { text: string; params?: Params }
+  constructor(message: string, status: number, template?: { text: string; params?: Params }) {
     super(message)
     this.status = status
+    this.template = template
   }
 }
 
-async function readError(res: Response): Promise<string> {
+const UNREACHABLE = 'Could not reach the review server. Is the backend running?'
+const SERVER_STATUS = 'The server responded with {status} {statusText}'
+
+/** An ApiError whose message is one of the texts above (translatable with `apiErrorText`). */
+const localError = (text: string, status: number, params?: Params) => new ApiError(translate('en', text, params), status, { text, params })
+
+/**
+ * User-facing text of an error thrown by this module, in `lang`. Messages written by the server are
+ * shown as they come; `fallback` (English) is used when the error has no message.
+ */
+export function apiErrorText(error: unknown, lang: Lang, fallback: string): string {
+  if (error instanceof ApiError && error.template) return translate(lang, error.template.text, error.template.params)
+  if (error instanceof Error && error.message) return error.message
+  return translate(lang, fallback)
+}
+
+async function readError(res: Response): Promise<ApiError> {
   try {
     const body = (await res.json()) as { error?: string }
-    if (body.error) return body.error
+    if (body.error) return new ApiError(body.error, res.status)
   } catch {
     // Not JSON (e.g. the dev proxy could not reach the backend).
   }
-  if (res.status === 502 || res.status === 503 || res.status === 504)
-    return 'Could not reach the review server. Is the backend running?'
-  return `The server responded with ${res.status} ${res.statusText}`
+  if (res.status === 502 || res.status === 503 || res.status === 504) return localError(UNREACHABLE, res.status)
+  return localError(SERVER_STATUS, res.status, { status: res.status, statusText: res.statusText })
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -381,15 +353,42 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     res = await fetch(url, init)
   } catch (error) {
     if (init?.signal?.aborted) throw error
-    throw new ApiError('Could not reach the review server. Is the backend running?', 0)
+    throw localError(UNREACHABLE, 0)
   }
-  if (!res.ok) throw new ApiError(await readError(res), res.status)
+  if (!res.ok) throw await readError(res)
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
 
+/** The server's upload limit in MB (from /health), or null if it cannot be read. */
+export async function getUploadLimitMb(signal?: AbortSignal): Promise<number | null> {
+  try {
+    const res = await fetch(`${API_URL}/health`, { signal })
+    if (!res.ok) return null
+    const body = (await res.json()) as { maxUploadMb?: unknown }
+    return typeof body.maxUploadMb === 'number' && body.maxUploadMb > 0 ? body.maxUploadMb : null
+  } catch {
+    return null
+  }
+}
+
+const UPLOAD_TOO_LARGE =
+  'The files add up to {size} MB, more than the server accepts ({limit} MB). Raise MAX_UPLOAD_MB in backend/.env and restart the backend, or remove some files.'
+
+const uploadTooLargeParams = (totalBytes: number, limitMb: number) => ({ size: (totalBytes / 1024 / 1024).toFixed(1), limit: limitMb })
+
+/** Message for an upload larger than the server accepts. */
+export function uploadTooLargeMessage(totalBytes: number, limitMb: number, lang: Lang = 'en'): string {
+  return translate(lang, UPLOAD_TOO_LARGE, uploadTooLargeParams(totalBytes, limitMb))
+}
+
 /** Uploads a collection of papers. The review runs in the background on the server. */
 export async function createReview(submission: ReviewSubmission, signal?: AbortSignal): Promise<{ reviewId: string; review: ReviewState }> {
+  // The server drops an oversized upload before answering, which the browser reports as a network
+  // error: check the limit first so the message says what is wrong.
+  const totalBytes = submission.files.reduce((sum, { file }) => sum + file.size, 0)
+  const limitMb = await getUploadLimitMb(signal)
+  if (limitMb !== null && totalBytes > limitMb * 1024 * 1024) throw localError(UPLOAD_TOO_LARGE, 413, uploadTooLargeParams(totalBytes, limitMb))
   const form = new FormData()
   // The multipart filename is just the base name; the manifest's paths are the source of truth.
   for (const { file, name } of submission.files) form.append('files', file, name)
@@ -401,8 +400,22 @@ export const listReviews = (signal?: AbortSignal) => request<{ reviews: ReviewLi
 
 export const cancelReview = (reviewId: string) => request<void>(reviewUrl(reviewId), { method: 'DELETE' })
 
+export const getReview = (reviewId: string, signal?: AbortSignal) => request<ReviewState>(reviewUrl(reviewId), { signal })
+
 export const getDossier = (reviewId: string, paperId: string, signal?: AbortSignal) =>
   request<PaperDossier>(paperUrl(reviewId, paperId), { signal })
+
+/**
+ * Re-runs the whole v4 flow on a finished review's stored files (main claims are extracted again):
+ * a NEW review is created (CONTRACT v4.5). 409 while the review is still running.
+ */
+export function reevaluateReview(reviewId: string, checks?: CheckKind[]): Promise<{ reviewId: string; review?: ReviewState }> {
+  return request(`${reviewUrl(reviewId)}/reevaluate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(checks ? { checks } : {}),
+  })
+}
 
 /**
  * Reads the review's NDJSON event stream until the server closes it.
@@ -435,7 +448,7 @@ export async function readReviewEvents(
     }
     if (!res.ok || !res.body) {
       // 404 and other client errors are final; 5xx (e.g. backend restarting) are retried.
-      if (res.status >= 400 && res.status < 500) throw new ApiError(await readError(res), res.status)
+      if (res.status >= 400 && res.status < 500) throw await readError(res)
       return false
     }
 
@@ -474,3 +487,4 @@ export async function readReviewEvents(
     signal.removeEventListener('abort', forward)
   }
 }
+

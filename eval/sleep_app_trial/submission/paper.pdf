@@ -1,0 +1,120 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R /F2 8 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 3982 >>
+stream
+BT /F2 16 Tf 56 790 Td (A Smartphone Sleep Program for Adults with Poor) Tj ET
+BT /F2 16 Tf 56 769 Td (Sleep: A Randomized Trial) Tj ET
+BT /F2 13 Tf 56 732 Td (Abstract) Tj ET
+BT /F1 10 Tf 56 714 Td (Background: Poor sleep quality is common, and brief digital programs may help.) Tj ET
+BT /F1 10 Tf 56 694 Td (Methods: We randomly assigned 200 adults with poor sleep quality to an app-based sleep program) Tj ET
+BT /F1 10 Tf 56 681 Td (\(Sleepwise\) or to usual care for 8 weeks. The primary outcome was the change in the Pittsburgh) Tj ET
+BT /F1 10 Tf 56 668 Td (Sleep Quality Index \(PSQI\) score.) Tj ET
+BT /F1 10 Tf 56 648 Td (Results: The PSQI score decreased by 3.17 points with the app and by 0.57 points with usual care,) Tj ET
+BT /F1 10 Tf 56 635 Td (a difference of 2.6 points \(95% CI, 2.1 to 3.1; P<0.001\). Sleep efficiency improved by 9.5) Tj ET
+BT /F1 10 Tf 56 622 Td (percentage points more with the app than with usual care. Greater daily use of the app was) Tj ET
+BT /F1 10 Tf 56 609 Td (correlated with greater improvement \(r = 0.41\). The improvement was maintained at the 6-month) Tj ET
+BT /F1 10 Tf 56 596 Td (follow-up.) Tj ET
+BT /F1 10 Tf 56 576 Td (Conclusions: A brief app-based sleep program improved self-reported sleep quality in adults with) Tj ET
+BT /F1 10 Tf 56 563 Td (poor sleep.) Tj ET
+BT /F2 13 Tf 56 539 Td (Methods) Tj ET
+BT /F2 11 Tf 56 521 Td (Participants and Design) Tj ET
+BT /F1 10 Tf 56 505 Td (We enrolled 200 adults aged 18 to 65 years with a PSQI score above 5 and randomly assigned them in) Tj ET
+BT /F1 10 Tf 56 492 Td (a 1:1 ratio to the app \(100 participants\) or to usual care \(100 participants\). The PSQI was) Tj ET
+BT /F1 10 Tf 56 479 Td (measured at baseline and at 8 weeks [1]. Sleep efficiency was recorded with a sleep diary. Daily) Tj ET
+BT /F1 10 Tf 56 466 Td (app use was logged automatically in minutes. The trial is reported according to the CONSORT) Tj ET
+BT /F1 10 Tf 56 453 Td (statement [2].) Tj ET
+BT /F2 11 Tf 56 433 Td (Statistical Analysis) Tj ET
+BT /F1 10 Tf 56 417 Td (The primary outcome was the change in PSQI score from baseline to week 8, compared between groups) Tj ET
+BT /F1 10 Tf 56 404 Td (with a two-sample t-test. We tested whether the effect differed by sex with a group-by-sex) Tj ET
+BT /F1 10 Tf 56 391 Td (interaction term in a linear model. The analysis code and the participant-level data are provided) Tj ET
+BT /F1 10 Tf 56 378 Td (with this article.) Tj ET
+BT /F2 13 Tf 56 354 Td (Results) Tj ET
+BT /F2 11 Tf 56 336 Td (Participants) Tj ET
+BT /F1 10 Tf 56 320 Td (The mean age was 38.4 years, and 58% of the participants were women \(Table 1\).) Tj ET
+BT /F1 10 Tf 56 300 Td (Table 1: Baseline characteristics) Tj ET
+BT /F2 9 Tf 56 280 Td (Characteristic) Tj ET
+BT /F2 9 Tf 330 280 Td (App) Tj ET
+BT /F2 9 Tf 410 280 Td (Usual care) Tj ET
+BT /F1 9 Tf 56 266 Td (Age, years) Tj ET
+BT /F1 9 Tf 330 266 Td (38.7) Tj ET
+BT /F1 9 Tf 410 266 Td (38.0) Tj ET
+BT /F1 9 Tf 56 252 Td (Women, %) Tj ET
+BT /F1 9 Tf 330 252 Td (58.0) Tj ET
+BT /F1 9 Tf 410 252 Td (58.0) Tj ET
+BT /F1 9 Tf 56 238 Td (PSQI score) Tj ET
+BT /F1 9 Tf 330 238 Td (10.9) Tj ET
+BT /F1 9 Tf 410 238 Td (11.1) Tj ET
+BT /F1 9 Tf 56 224 Td (Sleep efficiency, %) Tj ET
+BT /F1 9 Tf 330 224 Td (78.0) Tj ET
+BT /F1 9 Tf 410 224 Td (77.0) Tj ET
+BT /F2 11 Tf 56 202 Td (Outcomes) Tj ET
+BT /F1 10 Tf 56 186 Td (The mean PSQI score decreased by 3.17 points in the app group and by 0.57 points in the usual-care) Tj ET
+BT /F1 10 Tf 56 173 Td (group; the between-group difference was 2.6 points \(95% CI, 2.1 to 3.1; P<0.001\) \(Table 2\). Sleep) Tj ET
+BT /F1 10 Tf 56 160 Td (efficiency improved by 6.4 percentage points more in the app group than in the usual-care group) Tj ET
+BT /F1 10 Tf 56 147 Td (\(Table 2\). The effect did not differ by sex \(P = 0.48 for interaction\). Among participants in the) Tj ET
+BT /F1 10 Tf 56 134 Td (app group, daily use of the app was correlated with improvement in the PSQI score \(r = 0.41\).) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R /F2 8 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 1579 >>
+stream
+BT /F1 10 Tf 56 790 Td (Table 2: Outcomes at 8 weeks) Tj ET
+BT /F2 9 Tf 56 770 Td (Outcome) Tj ET
+BT /F2 9 Tf 330 770 Td (App) Tj ET
+BT /F2 9 Tf 410 770 Td (Usual care) Tj ET
+BT /F2 9 Tf 490 770 Td (Difference) Tj ET
+BT /F1 9 Tf 56 756 Td (Change in PSQI score) Tj ET
+BT /F1 9 Tf 330 756 Td (-3.17) Tj ET
+BT /F1 9 Tf 410 756 Td (-0.57) Tj ET
+BT /F1 9 Tf 490 756 Td (-2.6) Tj ET
+BT /F1 9 Tf 56 742 Td (Change in sleep efficiency, percentage points) Tj ET
+BT /F1 9 Tf 330 742 Td (8.1) Tj ET
+BT /F1 9 Tf 410 742 Td (1.7) Tj ET
+BT /F1 9 Tf 490 742 Td (6.4) Tj ET
+BT /F2 13 Tf 56 716 Td (Discussion) Tj ET
+BT /F1 10 Tf 56 698 Td (In this trial, a brief app-based program improved self-reported sleep quality, and the improvement) Tj ET
+BT /F1 10 Tf 56 685 Td (was maintained at 6 months. The effect was similar in women and men.) Tj ET
+BT /F2 13 Tf 56 661 Td (Conclusions) Tj ET
+BT /F1 10 Tf 56 643 Td (A brief app-based sleep program improved self-reported sleep quality in adults with poor sleep.) Tj ET
+BT /F2 13 Tf 56 619 Td (References) Tj ET
+BT /F1 10 Tf 56 601 Td (1. Buysse DJ, Reynolds CF, Monk TH, Berman SR, Kupfer DJ. The Pittsburgh Sleep Quality Index: a) Tj ET
+BT /F1 10 Tf 56 588 Td (new instrument for psychiatric practice and research. Psychiatry Res 1989;28:193-213.) Tj ET
+BT /F1 10 Tf 56 575 Td (doi:10.1016/0165-1781\(89\)90047-4) Tj ET
+BT /F1 10 Tf 56 562 Td (2. Schulz KF, Altman DG, Moher D. CONSORT 2010 statement: updated guidelines for reporting) Tj ET
+BT /F1 10 Tf 56 549 Td (parallel group randomised trials. BMJ 2010;340:c332. doi:10.1136/bmj.c332) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000004291 00000 n 
+0000004427 00000 n 
+0000006058 00000 n 
+0000006155 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+6257
+%%EOF

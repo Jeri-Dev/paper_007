@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, isFinalStatus, readReviewEvents, type ReviewState, type ReviewStatus } from '@/lib/api'
+import { normalizeReview } from '@/lib/review'
 
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'closed'
 
@@ -56,7 +57,8 @@ export function useReviewEvents(reviewId: string): ReviewEventsState {
               attempt = 0
               lastStatus = event.review.status
               update({
-                review: event.review,
+                // Reviews stored before v2 lack some fields (checks…) or use the old verdicts.
+                review: normalizeReview(event.review),
                 connection: event.type === 'end' ? 'closed' : 'live',
                 retryIn: null,
               })

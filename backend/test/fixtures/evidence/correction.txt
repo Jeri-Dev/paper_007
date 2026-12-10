@@ -1,0 +1,10 @@
+The Journal of Testing Medicine
+CORRECTION
+Statin Dose and Cardiovascular Events in Older Adults
+Statin Dose and Cardiovascular Events in Older Adults . In Table 1, the footnote symbol next to the Events
+column head should be deleted, and in the data for Medium dose, the value under Hazard Ratio (95% CI)
+should read 0.83 (0.71–0.97). In Figure 1, Panel B, the curves are incorrect relative to the y axis. The
+hazard ratio in the Abstract should have been 0.79 instead of 0.78. We re-
+gret the errors. Both the table and the figure have been corrected online.
+J Test Med 2025;13:45-a
+Copyright © 2025 Testing Society. All rights reserved.

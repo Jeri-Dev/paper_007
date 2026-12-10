@@ -1,0 +1,13 @@
+{
+  "name": "paper-007",
+  "private": true,
+  "description": "Paper 007: automated review of scientific papers with their data and code",
+  "scripts": {
+    "setup": "npm --prefix backend install",
+    "review": "node backend/node_modules/tsx/dist/cli.mjs backend/src/cli/review.ts",
+    "test": "npm --prefix backend test"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

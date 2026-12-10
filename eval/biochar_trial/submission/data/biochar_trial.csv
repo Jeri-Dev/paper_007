@@ -1,0 +1,97 @@
+plot_id,site,block,soil_texture,treatment,yield_t_ha,awc_pct,soc_pct
+P001,Ames,1,loam,control,7.25,18.0,1.50
+P002,Ames,1,loam,biochar,8.01,20.2,1.81
+P003,Ames,2,loam,control,6.74,18.7,1.60
+P004,Ames,2,loam,biochar,7.50,19.8,1.90
+P005,Ames,3,loam,control,6.71,18.1,1.60
+P006,Ames,3,loam,biochar,7.63,21.4,1.84
+P007,Ames,4,loam,control,7.52,18.5,1.67
+P008,Ames,4,loam,biochar,8.15,19.2,1.81
+P009,Ames,5,loam,control,7.49,19.2,1.52
+P010,Ames,5,loam,biochar,7.97,21.6,1.90
+P011,Ames,6,loam,control,6.16,18.7,1.74
+P012,Ames,6,loam,biochar,7.20,21.8,1.96
+P013,Ames,7,loam,control,7.12,19.1,1.81
+P014,Ames,7,loam,biochar,7.38,21.6,1.99
+P015,Ames,8,loam,control,7.29,17.4,1.65
+P016,Ames,8,loam,biochar,7.75,20.0,1.94
+P017,Ames,9,loam,control,6.85,17.3,1.43
+P018,Ames,9,loam,biochar,7.30,19.4,1.77
+P019,Ames,10,loam,control,7.59,18.2,1.52
+P020,Ames,10,loam,biochar,8.16,20.0,1.80
+P021,Ames,11,loam,control,6.51,16.6,1.60
+P022,Ames,11,loam,biochar,7.44,19.6,1.72
+P023,Ames,12,loam,control,7.07,17.1,1.54
+P024,Ames,12,loam,biochar,8.20,17.7,1.87
+P025,Ames,13,loam,control,7.17,18.1,1.79
+P026,Ames,13,loam,biochar,7.82,19.6,1.97
+P027,Ames,14,loam,control,7.45,19.0,1.62
+P028,Ames,14,loam,biochar,7.43,20.1,1.89
+P029,Ames,15,loam,control,7.44,18.1,1.54
+P030,Ames,15,loam,biochar,8.00,20.0,1.74
+P031,Ames,16,loam,control,7.38,18.2,1.60
+P032,Ames,16,loam,biochar,7.74,21.3,1.81
+P033,Lincoln,1,"silt loam",control,5.72,19.8,1.46
+P034,Lincoln,1,"silt loam",biochar,6.22,23.4,1.64
+P035,Lincoln,2,"silt loam",control,7.37,19.5,1.43
+P036,Lincoln,2,"silt loam",biochar,7.74,23.5,1.70
+P037,Lincoln,3,"silt loam",control,5.97,17.6,1.30
+P038,Lincoln,3,"silt loam",biochar,7.31,19.1,1.67
+P039,Lincoln,4,"silt loam",control,6.00,21.2,1.41
+P040,Lincoln,4,"silt loam",biochar,6.62,22.5,1.84
+P041,Lincoln,5,"silt loam",control,6.21,20.3,1.40
+P042,Lincoln,5,"silt loam",biochar,6.57,22.5,1.73
+P043,Lincoln,6,"silt loam",control,6.62,18.4,1.57
+P044,Lincoln,6,"silt loam",biochar,6.92,22.0,1.83
+P045,Lincoln,7,"silt loam",control,6.18,18.3,1.58
+P046,Lincoln,7,"silt loam",biochar,6.67,22.3,1.72
+P047,Lincoln,8,"silt loam",control,6.03,20.1,1.47
+P048,Lincoln,8,"silt loam",biochar,6.46,21.3,1.77
+P049,Lincoln,9,"silt loam",control,5.99,18.6,1.51
+P050,Lincoln,9,"silt loam",biochar,6.93,22.2,1.86
+P051,Lincoln,10,"silt loam",control,6.79,20.8,1.38
+P052,Lincoln,10,"silt loam",biochar,6.79,21.5,1.57
+P053,Lincoln,11,"silt loam",control,6.07,18.6,1.55
+P054,Lincoln,11,"silt loam",biochar,6.76,21.0,1.68
+P055,Lincoln,12,"silt loam",control,6.56,20.5,1.67
+P056,Lincoln,12,"silt loam",biochar,6.09,21.5,1.94
+P057,Lincoln,13,"silt loam",control,6.62,18.9,1.57
+P058,Lincoln,13,"silt loam",biochar,7.21,19.6,1.83
+P059,Lincoln,14,"silt loam",control,7.01,18.5,1.37
+P060,Lincoln,14,"silt loam",biochar,7.10,21.6,1.67
+P061,Lincoln,15,"silt loam",control,7.22,19.3,1.59
+P062,Lincoln,15,"silt loam",biochar,7.14,22.1,1.74
+P063,Lincoln,16,"silt loam",control,7.09,19.7,1.54
+P064,Lincoln,16,"silt loam",biochar,6.87,20.9,1.95
+P065,Tifton,1,"loamy sand",control,5.21,11.6,0.64
+P066,Tifton,1,"loamy sand",biochar,5.53,13.4,0.91
+P067,Tifton,2,"loamy sand",control,5.63,13.0,0.67
+P068,Tifton,2,"loamy sand",biochar,6.30,13.8,0.86
+P069,Tifton,3,"loamy sand",control,5.19,10.4,0.84
+P070,Tifton,3,"loamy sand",biochar,5.89,13.7,1.04
+P071,Tifton,4,"loamy sand",control,4.26,12.3,0.73
+P072,Tifton,4,"loamy sand",biochar,5.10,12.7,1.13
+P073,Tifton,5,"loamy sand",control,4.56,11.2,0.70
+P074,Tifton,5,"loamy sand",biochar,5.70,12.2,0.82
+P075,Tifton,6,"loamy sand",control,5.25,11.1,0.61
+P076,Tifton,6,"loamy sand",biochar,5.73,13.2,1.04
+P077,Tifton,7,"loamy sand",control,5.55,11.0,0.62
+P078,Tifton,7,"loamy sand",biochar,5.91,12.6,0.92
+P079,Tifton,8,"loamy sand",control,4.65,12.0,0.79
+P080,Tifton,8,"loamy sand",biochar,5.29,14.3,0.90
+P081,Tifton,9,"loamy sand",control,5.40,11.7,0.87
+P082,Tifton,9,"loamy sand",biochar,6.53,14.1,1.13
+P083,Tifton,10,"loamy sand",control,5.90,13.1,0.80
+P084,Tifton,10,"loamy sand",biochar,6.45,13.9,1.14
+P085,Tifton,11,"loamy sand",control,5.90,11.8,0.75
+P086,Tifton,11,"loamy sand",biochar,5.68,13.6,0.97
+P087,Tifton,12,"loamy sand",control,4.94,11.3,0.83
+P088,Tifton,12,"loamy sand",biochar,4.99,14.2,1.00
+P089,Tifton,13,"loamy sand",control,5.33,11.8,0.70
+P090,Tifton,13,"loamy sand",biochar,6.72,13.0,1.02
+P091,Tifton,14,"loamy sand",control,4.83,11.9,0.64
+P092,Tifton,14,"loamy sand",biochar,5.37,13.1,0.95
+P093,Tifton,15,"loamy sand",control,4.95,10.7,0.79
+P094,Tifton,15,"loamy sand",biochar,5.55,12.0,1.07
+P095,Tifton,16,"loamy sand",control,4.78,10.3,0.65
+P096,Tifton,16,"loamy sand",biochar,5.47,13.3,0.76

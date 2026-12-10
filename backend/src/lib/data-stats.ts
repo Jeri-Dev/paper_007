@@ -307,6 +307,67 @@ export function roundStats(stats: DatasetStats, digits = 6): DatasetStats {
   }
 }
 
+// --- Correlaciones ---
+
+/** Correlación de Pearson (casos completos); null con menos de 3 pares o varianza nula. */
+export function pearson(xs: number[], ys: number[]): number | null {
+  const n = Math.min(xs.length, ys.length)
+  if (n < 3) return null
+  let mx = 0
+  let my = 0
+  for (let i = 0; i < n; i++) {
+    mx += xs[i]!
+    my += ys[i]!
+  }
+  mx /= n
+  my /= n
+  let sxy = 0
+  let sxx = 0
+  let syy = 0
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i]! - mx
+    const dy = ys[i]! - my
+    sxy += dx * dy
+    sxx += dx * dx
+    syy += dy * dy
+  }
+  if (sxx === 0 || syy === 0) return null
+  return sxy / Math.sqrt(sxx * syy)
+}
+
+/** Rangos con empates promediados (1-based), como `rank()` de R. */
+export function ranks(values: number[]): number[] {
+  const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v)
+  const out = new Array<number>(values.length)
+  for (let k = 0; k < order.length; ) {
+    let j = k
+    while (j + 1 < order.length && order[j + 1]!.v === order[k]!.v) j++
+    const rank = (k + j) / 2 + 1
+    for (let t = k; t <= j; t++) out[order[t]!.i] = rank
+    k = j + 1
+  }
+  return out
+}
+
+/** Correlación de Spearman (Pearson de los rangos, casos completos). */
+export function spearman(xs: number[], ys: number[]): number | null {
+  return pearson(ranks(xs), ranks(ys))
+}
+
+/** Pares completos de dos columnas numéricas. */
+export function completePairs(a: (number | null)[], b: (number | null)[]): { xs: number[]; ys: number[] } {
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const x = a[i]
+    const y = b[i]
+    if (x === null || x === undefined || y === null || y === undefined) continue
+    xs.push(x)
+    ys.push(y)
+  }
+  return { xs, ys }
+}
+
 // --- Estadísticas por grupo ---
 
 export type GroupStat = {

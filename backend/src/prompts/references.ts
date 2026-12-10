@@ -1,7 +1,29 @@
-// Prompt de la comprobación de atribuciones: ¿dice el resumen del trabajo citado lo que el artículo le atribuye?
-// Corto y explícito para el modelo local; la cita del resumen se valida literalmente en el código.
+// Prompts de la verificación de referencias (CONTRACT v2.8: cada entrada se busca en la web con Tavily).
+// (1) Solo si el emparejamiento determinista es dudoso: ¿cuál de los resultados web es el trabajo citado?
+// (2) Atribuciones: ¿dice el texto encontrado del trabajo citado (resumen o extracto web) lo que el artículo le atribuye?
+// Cortos y explícitos para el modelo local; la cita se valida literalmente en el código.
+// El vocabulario del modelo (supported/unsupported/unverifiable) se traduce en el código a los tres estados de CONTRACT v2.1.
 
-export const ATTRIBUTION_SYSTEM_PROMPT = `A scientific paper cites a reference in a sentence. You get the sentence and the abstract of the cited work.
+export const REFERENCE_MATCH_SYSTEM_PROMPT = `You get one entry from the bibliography of a scientific paper and a numbered list of web search results.
+Decide which result is a page ABOUT exactly this work (the same paper, book or report: its abstract page, publisher page, preprint or PDF).
+
+Answer with:
+- explanation: one short sentence.
+- result: the number of that result, or 0 if none of them is this work.
+
+Rules:
+- A page that only cites or mentions the work is NOT it. A different paper with a similar title is NOT it.
+- If unsure, answer 0.
+- Respond ONLY with JSON matching the schema.`
+
+export function buildReferenceMatchUserPrompt(input: { entry: string; results: { index: number; title: string; url: string; text: string }[] }): string {
+  const lines = [`Bibliography entry: ${input.entry}`, '', 'Web results:']
+  for (const r of input.results) lines.push(`[${r.index}] ${r.title} (${r.url})`, r.text, '')
+  lines.push('Which result is this work? (0 if none)')
+  return lines.join('\n')
+}
+
+export const ATTRIBUTION_SYSTEM_PROMPT = `A scientific paper cites a reference in a sentence. You get the sentence and the abstract of the cited work (or a short text about it found on the web).
 Decide whether the abstract supports what the sentence says about the cited work.
 
 Answer with:

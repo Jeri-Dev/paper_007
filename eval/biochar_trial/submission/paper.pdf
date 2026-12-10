@@ -1,0 +1,188 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R /F2 10 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 4513 >>
+stream
+BT /F2 16 Tf 56 790 Td (Biochar Amendment Increases First-Season Maize) Tj ET
+BT /F2 16 Tf 56 769 Td (Yield: A Multi-Site Randomized Block Field Trial) Tj ET
+BT /F2 13 Tf 56 732 Td (Abstract) Tj ET
+BT /F1 10 Tf 56 714 Td (Background: Biochar is proposed as a soil amendment that improves water retention and crop yield,) Tj ET
+BT /F1 10 Tf 56 701 Td (but field evidence from replicated multi-site trials remains limited.) Tj ET
+BT /F1 10 Tf 56 681 Td (Methods: We conducted a randomized complete block trial at three sites with contrasting soils) Tj ET
+BT /F1 10 Tf 56 668 Td (\(loam, silt loam and loamy sand\). At each site, 16 blocks each contained one control plot and one) Tj ET
+BT /F1 10 Tf 56 655 Td (plot amended once with 10 t/ha of pine-wood biochar before planting maize in 2023 \(48 blocks, 96) Tj ET
+BT /F1 10 Tf 56 642 Td (plots\). The primary outcome was grain yield; secondary outcomes were available water capacity and) Tj ET
+BT /F1 10 Tf 56 629 Td (soil organic carbon at harvest.) Tj ET
+BT /F1 10 Tf 56 609 Td (Results: Biochar increased maize grain yield by 0.54 t/ha \(95% CI, 0.42 to 0.65; P<0.001\), an 8.6%) Tj ET
+BT /F1 10 Tf 56 596 Td (increase over control plots \(6.24 t/ha\). Available water capacity increased by 2.0 percentage) Tj ET
+BT /F1 10 Tf 56 583 Td (points \(95% CI, 1.7 to 2.3\), and soil organic carbon by 0.26 percentage points \(95% CI, 0.23 to) Tj ET
+BT /F1 10 Tf 56 570 Td (0.28\). The yield response did not differ significantly among the three sites \(P = 0.12 for the) Tj ET
+BT /F1 10 Tf 56 557 Td (site-by-treatment interaction\). Biochar plots out-yielded their paired control plots in 42 of 48) Tj ET
+BT /F1 10 Tf 56 544 Td (blocks.) Tj ET
+BT /F1 10 Tf 56 524 Td (Conclusions: A single application of biochar increased first-season maize yield at three sites) Tj ET
+BT /F1 10 Tf 56 511 Td (with contrasting soils.) Tj ET
+BT /F2 13 Tf 56 487 Td (Methods) Tj ET
+BT /F2 11 Tf 56 469 Td (Sites and Design) Tj ET
+BT /F1 10 Tf 56 453 Td (The trial was carried out in 2023 at three research farms: Ames \(loam\), Lincoln \(silt loam\) and) Tj ET
+BT /F1 10 Tf 56 440 Td (Tifton \(loamy sand\). Each site had 16 blocks of two adjacent 6 m by 9 m plots. Within each block,) Tj ET
+BT /F1 10 Tf 56 427 Td (one plot was assigned to biochar and the other to control by computer-generated random allocation.) Tj ET
+BT /F1 10 Tf 56 414 Td (All plots received the same fertilizer, hybrid, sowing density and management.) Tj ET
+BT /F2 11 Tf 56 394 Td (Biochar Application) Tj ET
+BT /F1 10 Tf 56 378 Td (Pine-wood biochar produced by slow pyrolysis at 550 degrees C was applied once at 10 t/ha \(dry) Tj ET
+BT /F1 10 Tf 56 365 Td (weight\) and incorporated to 15 cm two weeks before sowing. Control plots were tilled in the same) Tj ET
+BT /F1 10 Tf 56 352 Td (way without biochar.) Tj ET
+BT /F2 11 Tf 56 332 Td (Measurements) Tj ET
+BT /F1 10 Tf 56 316 Td (Grain yield was measured on the two central rows of each plot and adjusted to 15.5% moisture.) Tj ET
+BT /F1 10 Tf 56 303 Td (Harvest staff were unaware of treatment allocation. At harvest, soil cores \(0 to 30 cm\) were taken) Tj ET
+BT /F1 10 Tf 56 290 Td (from each plot. Available water capacity was the difference between volumetric water content at) Tj ET
+BT /F1 10 Tf 56 277 Td (-33 kPa and -1500 kPa measured with a pressure plate, and soil organic carbon was measured by dry) Tj ET
+BT /F1 10 Tf 56 264 Td (combustion.) Tj ET
+BT /F2 11 Tf 56 244 Td (Statistical Analysis) Tj ET
+BT /F1 10 Tf 56 228 Td (Because each block contains one plot of each treatment, effects were estimated from the) Tj ET
+BT /F1 10 Tf 56 215 Td (within-block differences \(biochar minus control\) with paired t-tests, reported with 95% confidence) Tj ET
+BT /F1 10 Tf 56 202 Td (intervals. Whether the yield response differed among sites was tested with a one-way analysis of) Tj ET
+BT /F1 10 Tf 56 189 Td (variance of the within-block yield differences by site, which is equivalent to the) Tj ET
+BT /F1 10 Tf 56 176 Td (site-by-treatment interaction. With 48 blocks, the trial had 90% power to detect a yield) Tj ET
+BT /F1 10 Tf 56 163 Td (difference of 0.3 t/ha, assuming a standard deviation of the within-block differences of 0.6 t/ha) Tj ET
+BT /F1 10 Tf 56 150 Td (\(two-sided alpha 0.05\). The analysis plan was fixed before harvest. Analyses used R; the) Tj ET
+BT /F1 10 Tf 56 137 Td (plot-level data and the analysis script are provided with this article.) Tj ET
+BT /F2 13 Tf 56 113 Td (Results) Tj ET
+BT /F2 11 Tf 56 95 Td (Sites) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R /F2 10 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 5010 >>
+stream
+BT /F1 10 Tf 56 790 Td (Table 1 describes the control plots at each site. The loamy sand at Tifton had the lowest) Tj ET
+BT /F1 10 Tf 56 777 Td (available water capacity and soil organic carbon.) Tj ET
+BT /F1 10 Tf 56 757 Td (Table 1: Control plots by site \(means of 16 plots\)) Tj ET
+BT /F2 9 Tf 56 737 Td (Site) Tj ET
+BT /F2 9 Tf 330 737 Td (Soil texture) Tj ET
+BT /F2 9 Tf 410 737 Td (AWC, %) Tj ET
+BT /F2 9 Tf 490 737 Td (SOC, %) Tj ET
+BT /F1 9 Tf 56 723 Td (Ames) Tj ET
+BT /F1 9 Tf 330 723 Td (loam) Tj ET
+BT /F1 9 Tf 410 723 Td (18.1) Tj ET
+BT /F1 9 Tf 490 723 Td (1.61) Tj ET
+BT /F1 9 Tf 56 709 Td (Lincoln) Tj ET
+BT /F1 9 Tf 330 709 Td (silt loam) Tj ET
+BT /F1 9 Tf 410 709 Td (19.4) Tj ET
+BT /F1 9 Tf 490 709 Td (1.49) Tj ET
+BT /F1 9 Tf 56 695 Td (Tifton) Tj ET
+BT /F1 9 Tf 330 695 Td (loamy sand) Tj ET
+BT /F1 9 Tf 410 695 Td (11.6) Tj ET
+BT /F1 9 Tf 490 695 Td (0.73) Tj ET
+BT /F2 11 Tf 56 673 Td (Outcomes) Tj ET
+BT /F1 10 Tf 56 657 Td (All 96 plots were harvested and analysed. Mean grain yield was 6.24 t/ha in control plots and 6.78) Tj ET
+BT /F1 10 Tf 56 644 Td (t/ha in biochar plots; the mean within-block difference was 0.54 t/ha \(95% CI, 0.42 to 0.65;) Tj ET
+BT /F1 10 Tf 56 631 Td (P<0.001\), a relative increase of 8.6% \(Table 2\). Biochar plots out-yielded their paired control) Tj ET
+BT /F1 10 Tf 56 618 Td (plot in 42 of the 48 blocks. Available water capacity was 16.4% in control plots and 18.4% in) Tj ET
+BT /F1 10 Tf 56 605 Td (biochar plots \(difference, 2.0 percentage points; 95% CI, 1.7 to 2.3; P<0.001\). Soil organic) Tj ET
+BT /F1 10 Tf 56 592 Td (carbon was 1.27% and 1.53%, respectively \(difference, 0.26 percentage points; 95% CI, 0.23 to) Tj ET
+BT /F1 10 Tf 56 579 Td (0.28; P<0.001\).) Tj ET
+BT /F1 10 Tf 56 559 Td (Table 2: Outcomes at harvest \(48 blocks\)) Tj ET
+BT /F2 9 Tf 56 539 Td (Outcome) Tj ET
+BT /F2 9 Tf 330 539 Td (Control) Tj ET
+BT /F2 9 Tf 410 539 Td (Biochar) Tj ET
+BT /F2 9 Tf 490 539 Td (Difference \(95% CI\)) Tj ET
+BT /F1 9 Tf 56 525 Td (Grain yield, t/ha) Tj ET
+BT /F1 9 Tf 330 525 Td (6.24) Tj ET
+BT /F1 9 Tf 410 525 Td (6.78) Tj ET
+BT /F1 9 Tf 490 525 Td (0.54 \(0.42 to 0.65\)) Tj ET
+BT /F1 9 Tf 56 511 Td (Available water capacity, %) Tj ET
+BT /F1 9 Tf 330 511 Td (16.4) Tj ET
+BT /F1 9 Tf 410 511 Td (18.4) Tj ET
+BT /F1 9 Tf 490 511 Td (2.0 \(1.7 to 2.3\)) Tj ET
+BT /F1 9 Tf 56 497 Td (Soil organic carbon, %) Tj ET
+BT /F1 9 Tf 330 497 Td (1.27) Tj ET
+BT /F1 9 Tf 410 497 Td (1.53) Tj ET
+BT /F1 9 Tf 490 497 Td (0.26 \(0.23 to 0.28\)) Tj ET
+BT /F2 11 Tf 56 475 Td (Yield Response by Site) Tj ET
+BT /F1 10 Tf 56 459 Td (The yield increase was 0.62 t/ha at Ames, 0.37 t/ha at Lincoln and 0.62 t/ha at Tifton \(Table 3\).) Tj ET
+BT /F1 10 Tf 56 446 Td (These differences among sites were not statistically significant \(P = 0.12 for the) Tj ET
+BT /F1 10 Tf 56 433 Td (site-by-treatment interaction\).) Tj ET
+BT /F1 10 Tf 56 413 Td (Table 3: Grain yield by site, t/ha \(16 blocks per site\)) Tj ET
+BT /F2 9 Tf 56 393 Td (Site) Tj ET
+BT /F2 9 Tf 330 393 Td (Control) Tj ET
+BT /F2 9 Tf 410 393 Td (Biochar) Tj ET
+BT /F2 9 Tf 490 393 Td (Difference) Tj ET
+BT /F1 9 Tf 56 379 Td (Ames) Tj ET
+BT /F1 9 Tf 330 379 Td (7.11) Tj ET
+BT /F1 9 Tf 410 379 Td (7.73) Tj ET
+BT /F1 9 Tf 490 379 Td (0.62) Tj ET
+BT /F1 9 Tf 56 365 Td (Lincoln) Tj ET
+BT /F1 9 Tf 330 365 Td (6.47) Tj ET
+BT /F1 9 Tf 410 365 Td (6.84) Tj ET
+BT /F1 9 Tf 490 365 Td (0.37) Tj ET
+BT /F1 9 Tf 56 351 Td (Tifton) Tj ET
+BT /F1 9 Tf 330 351 Td (5.15) Tj ET
+BT /F1 9 Tf 410 351 Td (5.76) Tj ET
+BT /F1 9 Tf 490 351 Td (0.62) Tj ET
+BT /F1 10 Tf 56 329 Td (Differences are means of the within-block differences, computed from unrounded values.) Tj ET
+BT /F2 13 Tf 56 305 Td (Discussion) Tj ET
+BT /F1 10 Tf 56 287 Td (In this trial, a single application of biochar increased first-season maize yield by 0.54 t/ha) Tj ET
+BT /F1 10 Tf 56 274 Td (across three sites with contrasting soils, and the response did not differ significantly among) Tj ET
+BT /F1 10 Tf 56 261 Td (sites. Biochar also increased available water capacity and soil organic carbon. The higher water) Tj ET
+BT /F1 10 Tf 56 248 Td (retention is consistent with the yield gain, but the trial was not designed to establish the) Tj ET
+BT /F1 10 Tf 56 235 Td (mechanism, and we did not test whether water retention mediates the yield response.) Tj ET
+BT /F1 10 Tf 56 215 Td (The study has limitations. It covers one growing season, so the persistence of the effect is) Tj ET
+BT /F1 10 Tf 56 202 Td (unknown; it used a single biochar feedstock and rate; and three sites cannot represent all soils) Tj ET
+BT /F1 10 Tf 56 189 Td (and climates. The non-significant interaction does not prove that the response is identical at) Tj ET
+BT /F1 10 Tf 56 176 Td (every site.) Tj ET
+BT /F2 13 Tf 56 152 Td (Conclusions) Tj ET
+BT /F1 10 Tf 56 134 Td (A single application of biochar increased first-season maize yield at three sites with contrasting) Tj ET
+BT /F1 10 Tf 56 121 Td (soils.) Tj ET
+BT /F2 13 Tf 56 97 Td (Data Availability) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R /F2 10 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 811 >>
+stream
+BT /F1 10 Tf 56 790 Td (The plot-level data \(data/biochar_trial.csv\) and the analysis script \(analysis/01_analysis.R\) are) Tj ET
+BT /F1 10 Tf 56 777 Td (provided with this article.) Tj ET
+BT /F2 13 Tf 56 753 Td (References) Tj ET
+BT /F1 10 Tf 56 735 Td (1. Jeffery S, Verheijen FGA, van der Velde M, Bastos AC. A quantitative review of the effects of) Tj ET
+BT /F1 10 Tf 56 722 Td (biochar application to soils on crop productivity using meta-analysis. Agric Ecosyst Environ) Tj ET
+BT /F1 10 Tf 56 709 Td (2011;144:175-187. doi:10.1016/j.agee.2011.08.015) Tj ET
+BT /F1 10 Tf 56 689 Td (2. Lehmann J, Rillig MC, Thies J, Masiello CA, Hockaday WC, Crowley D. Biochar effects on soil) Tj ET
+BT /F1 10 Tf 56 676 Td (biota - a review. Soil Biol Biochem 2011;43:1812-1836. doi:10.1016/j.soilbio.2011.04.022) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+10 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000264 00000 n 
+0000004829 00000 n 
+0000004966 00000 n 
+0000010028 00000 n 
+0000010165 00000 n 
+0000011027 00000 n 
+0000011124 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+11227
+%%EOF

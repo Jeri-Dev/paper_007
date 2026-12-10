@@ -5,7 +5,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "review": "tsx src/cli/review.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",

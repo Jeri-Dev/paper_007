@@ -14,6 +14,7 @@ import {
   referenceKey,
   salientNumbers,
   sameQuantity,
+  derivedValue,
   type DocPage,
 } from '../src/services/checks/internal.js'
 import type { CheckContext } from '../src/services/checks/types.js'
@@ -104,6 +105,20 @@ describe('numbers near captions', () => {
   })
 })
 
+describe('derived values', () => {
+  it('recognizes relative changes and differences of two found numbers', () => {
+    const [a, b] = extractNumbers('4.51 and 4.01')
+    const [pct] = extractNumbers('12.4%')
+    expect(derivedValue(pct!, [a!, b!])).toBe('the relative change from 4.01 to 4.51')
+    const [x, y] = extractNumbers('22.1% and 19.8%')
+    const [pp] = extractNumbers('2.3 points')
+    expect(derivedValue(pp!, [x!, y!])).toBe('the difference between 22.1% and 19.8%')
+    const [other] = extractNumbers('17.5%')
+    expect(derivedValue(other!, [a!, b!])).toBeNull()
+    expect(derivedValue(pct!, [a!])).toBeNull()
+  })
+})
+
 describe('contradiction candidates', () => {
   const abstract = claim({ id: 'C1', page: 1, section: 'Abstract', quote: 'On the WMT 2014 English-to-French translation task, our model establishes a new single-model state-of-the-art BLEU score of 41.8.' })
   const results = claim({ id: 'C2', page: 8, section: '6 Results', quote: 'On the WMT 2014 English-to-French translation task, our big model achieves a BLEU score of 41.0, outperforming all previous single models.' }, { tables: ['Table 2'] })
@@ -134,6 +149,25 @@ describe('contradiction candidates', () => {
     expect(sameQuantity(x, { ...x, subject: 'ConvS2S' })).toBe(true)
     expect(sameQuantity({ ...x, subject: 'Transformer base' }, { ...x, subject: 'ConvS2S' })).toBe(false)
     expect(sameQuantity({ quantity: 'vocabulary size', dataset: '', subject: '' }, { quantity: 'word-piece vocabulary size', dataset: 'WMT', subject: '' })).toBe(false)
+  })
+
+  it('tolerates generic wording of the 3B model without opening false positives (bench/datasets/contradiction.json)', () => {
+    const q = (quantity: string, dataset: string, subject: string) => ({ quantity, dataset, subject })
+    // Contradicciones reales (descripciones literales de llama3.2:3b).
+    expect(sameQuantity(q('number of participants', 'population of participants', 'group'), q('number of participants', 'trial participants', 'groups'))).toBe(true)
+    expect(sameQuantity(q('test score', 'GLUE', 'BERT-Large'), q('overall score', 'GLUE test set', 'BERT-Large'))).toBe(true)
+    expect(sameQuantity(q('mean symptom score', 'control group', 'app'), q('mean symptom score', 'control group', 'app'))).toBe(true)
+    // No contradicciones: otro modelo, otro sistema, otro subgrupo, otro conjunto de datos.
+    expect(sameQuantity(q('BLEU score', 'WMT 2014 English-to-German translation task', 'Our model'), q('BLEU score', 'newstest2014', 'Transformer (base model)'))).toBe(false)
+    expect(sameQuantity(q('BLEU score', 'WMT 2014 English-to-German translation task', 'big transformer model'), q('BLEU score', 'WMT 2014 English-to-German translation task', 'ConvS2S Ensemble'))).toBe(false)
+    expect(sameQuantity(q('mean age', 'participants', 'none'), q('mean age', 'treatment group', 'treatment group'))).toBe(false)
+    expect(sameQuantity(q('F1 score', 'SQuAD v1.1', 'BERT'), q('Test F1 score', 'SQuAD v2.0', 'BERT'))).toBe(false)
+    // Sujetos con "contenedores" distintos de la misma condición; los calificativos siguen distinguiendo.
+    expect(sameQuantity(q('volumetric soil moisture', 'soil moisture data', 'plots with mulch'), q('soil moisture', 'soil moisture data', 'soil under mulch'))).toBe(true)
+    expect(sameQuantity(q('mean age', 'trial', 'treatment group'), q('mean age', 'trial', 'control group'))).toBe(false)
+    // Solo palabras genéricas en una de las dos: no basta.
+    expect(sameQuantity(q('score', 'GLUE', 'BERT'), q('accuracy', 'GLUE', 'BERT'))).toBe(false)
+    expect(sameQuantity(q('accuracy', 'test set', 'BERT'), q('accuracy', 'WMT', 'BERT'))).toBe(false)
   })
 })
 
@@ -180,6 +214,14 @@ describe('runInternalCheck (with a fake model)', () => {
     expect(titles).toContain('Table 5 is cited but not found in the paper')
     expect(titles).toContain('Value differs from Table 2: 41.0 in the text vs 41.8 in the table')
     expect(titles).toContain('No in-paper evidence cited')
+    // Tres estados (CONTRACT v2.1): sin evidencia → cannot_assess; valor distinto en la tabla → contradicted.
+    const verdictOf = Object.fromEntries(result.findings.map((f) => [f.title, f.verdict]))
+    expect(verdictOf['Reported values match Table 2']).toBe('verified')
+    expect(verdictOf['Table 5 is cited but not found in the paper']).toBe('cannot_assess')
+    expect(verdictOf['No in-paper evidence cited']).toBe('cannot_assess')
+    expect(verdictOf['Value differs from Table 2: 41.0 in the text vs 41.8 in the table']).toBe('contradicted')
+    expect(result.findings.find((f) => f.title.startsWith('Inconsistent values'))?.verdict).toBe('contradicted')
+    expect(result.findings.find((f) => f.title.startsWith('Different number of'))).toBeUndefined()
     const contradiction = result.findings.find((f) => f.title.startsWith('Inconsistent values'))
     expect(contradiction?.severity).toBe('major')
     expect(contradiction?.claimIds.sort()).toEqual(['C1', 'C2'])

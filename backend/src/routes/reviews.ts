@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { stream } from 'hono/streaming'
-import { cancelReview, createReview, getActiveReview, getReview, listReviews } from '../services/reviews/manager.js'
+import { migrateDossier } from '../services/dossier.js'
+import { cancelReview, createReview, getActiveReview, getReview, listReviews, reevaluateReview, ReviewError } from '../services/reviews/manager.js'
+import { renderReevaluationMarkdown } from '../services/reviews/reevaluation.js'
 import {
   contentTypeFor,
   existingFile,
@@ -13,9 +15,12 @@ import {
   readJson,
   reviewDir,
   resolveRequestedFile,
+  writeTextAtomic,
 } from '../services/reviews/store.js'
+import type { ReviewDossierV4 } from '../services/review-dossier/types.js'
 import { isFinal, type PaperDossier, type ReviewEvent, type ReviewState } from '../services/reviews/types.js'
-import { groupUploads, parseManifest, type Manifest } from '../services/submission.js'
+import type { CheckKind } from '../services/checks/types.js'
+import { groupUploads, MAX_CLAIMS_LIMIT, parseChecksField, parseManifest, type Manifest } from '../services/submission.js'
 import { asHttpErrors, firstString, readFiles, uploadLimit } from './upload.js'
 
 export const reviews = new Hono()
@@ -26,8 +31,9 @@ const EVENTS_THROTTLE_MS = 300
 /**
  * POST /reviews (multipart/form-data)
  *   files:    un campo por archivo
- *   manifest: JSON { papers: [{ paperId?, paperFile?, files: [{ index, path }] }] } (ver CONTRACT.md §1)
- *   Sin manifest: todos los archivos forman un artículo (`paths`, `paperFile` y `paperId` como en /papers/claims).
+ *   manifest: JSON { checks?, papers: [{ paperId?, paperFile?, files: [{ index, path }] }] } (ver CONTRACT.md §1 y v2.3)
+ *   Sin manifest: todos los archivos forman un artículo (`paths`, `paperFile` y `paperId` como en /papers/claims)
+ *   y `checks` (JSON con las verificaciones elegidas) es opcional.
  */
 reviews.post('/', uploadLimit, async (c) => {
   const { uploads, body } = await readFiles(c)
@@ -38,12 +44,32 @@ reviews.post('/', uploadLimit, async (c) => {
       paperId: firstString(body['paperId']),
       paperFile: firstString(body['paperFile']),
     })
-    return createReview(groups)
+    // Verificaciones elegidas (v4: solo references y data): las del manifiesto o, sin él, el campo `checks`; por defecto, ambas.
+    const checks = manifest?.checks ?? parseChecksField(body['checks']) ?? undefined
+    return createReview(groups, checks, manifest?.maxClaims)
   })
   return c.json({ reviewId: review.id, review }, 202)
 })
 
 reviews.get('/', async (c) => c.json({ reviews: await listReviews() }))
+
+/**
+ * POST /reviews/:id/reevaluate (JSON opcional `{ checks?: CheckKind[] }`; por defecto, las de la revisión
+ * original) → 202 { reviewId, review } de una revisión NUEVA que reutiliza los archivos y vuelve a ejecutar
+ * el flujo v4 completo (incluidas las afirmaciones principales).
+ */
+reviews.post('/:id/reevaluate', async (c) => {
+  const id = c.req.param('id')
+  if (!isSafeId(id)) throw new HTTPException(404, { message: 'Review not found' })
+  const { checks, maxClaims } = await readReevaluateBody(c)
+  try {
+    const review = await reevaluateReview(id, checks, maxClaims)
+    return c.json({ reviewId: review.id, review }, 202)
+  } catch (error) {
+    if (error instanceof ReviewError) throw new HTTPException(error.status, { message: error.message })
+    throw error
+  }
+})
 
 reviews.get('/:id', async (c) => c.json(await requireReview(c)))
 
@@ -109,9 +135,11 @@ reviews.get('/:id/events', async (c) => {
 
 reviews.get('/:id/papers/:paperId', async (c) => {
   const { id, paperId } = await requirePaper(c)
-  const dossier = await readJson<PaperDossier>(join(paperDir(id, paperId), 'dossier.json'))
+  const dossier = await readJson<PaperDossier | ReviewDossierV4>(join(paperDir(id, paperId), 'dossier.json'))
   if (!dossier) throw new HTTPException(404, { message: 'The dossier for this paper is not available yet' })
-  return c.json(dossier)
+  // v4: ReviewDossierV4 tal cual. Legacy (v2/v3): el dossier antiguo (anteriores a v2.1, traducidos a los tres estados).
+  if ('version' in dossier && dossier.version === 4) return c.json(dossier)
+  return c.json(migrateDossier(dossier as PaperDossier))
 })
 
 reviews.get('/:id/papers/:paperId/dossier.md', async (c) => {
@@ -138,12 +166,51 @@ reviews.get('/:id/papers/:paperId/files/*', async (c) => {
   return c.body(bytes)
 })
 
+/** Informe de reevaluación (secciones B, C y D); `?all=1` incluye todas las afirmaciones en la sección B. */
+reviews.get('/:id/papers/:paperId/reevaluation.md', async (c) => {
+  const { id, paperId, review } = await requirePaper(c)
+  if (!review.basedOn) throw new HTTPException(404, { message: 'This review is not a re-evaluation' })
+  const dossier = await readJson<PaperDossier>(join(paperDir(id, paperId), 'dossier.json'))
+  if (!dossier || !Array.isArray(dossier.audits)) throw new HTTPException(404, { message: 'The re-evaluation of this paper is not available yet' })
+  const all = ['1', 'true', 'yes'].includes((c.req.query('all') ?? '').toLowerCase())
+  const markdown = renderReevaluationMarkdown(dossier, { all })
+  // Copia en la carpeta del artículo (la versión por defecto, la de la sección B acotada).
+  if (!all) await writeTextAtomic(join(paperDir(id, paperId), 'reevaluation.md'), markdown).catch((error) => console.error(`[${id}/${paperId}] no se pudo guardar reevaluation.md:`, error))
+  return markdownResponse(c, markdown, `${paperId}-reevaluation${all ? '-all' : ''}.md`)
+})
+
 reviews.get('/:id/summary.md', async (c) => {
   const review = await requireReview(c)
   const markdown = await readText(join(reviewDir(review.id), 'summary.md'))
   if (markdown === null) throw new HTTPException(404, { message: 'The collection summary is not available yet' })
   return markdownResponse(c, markdown, `${review.id}-summary.md`)
 })
+
+/** Cuerpo opcional de la reevaluación: `{ checks?: CheckKind[], maxClaims?: number }` (validado como en el manifiesto). */
+async function readReevaluateBody(c: Context): Promise<{ checks?: CheckKind[]; maxClaims?: number }> {
+  const text = (await c.req.text()).trim()
+  if (!text) return {}
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    throw new HTTPException(400, { message: 'The request body is not valid JSON' })
+  }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HTTPException(400, { message: 'The request body must be a JSON object' })
+  const { checks, maxClaims } = body as { checks?: unknown; maxClaims?: unknown }
+  const out: { checks?: CheckKind[]; maxClaims?: number } = {}
+  if (maxClaims !== undefined && maxClaims !== null) {
+    if (typeof maxClaims !== 'number' || !Number.isInteger(maxClaims) || maxClaims < 1 || maxClaims > MAX_CLAIMS_LIMIT) {
+      throw new HTTPException(400, { message: `"maxClaims" must be an integer from 1 to ${MAX_CLAIMS_LIMIT}` })
+    }
+    out.maxClaims = maxClaims
+  }
+  if (checks === undefined || checks === null) return out
+  if (!Array.isArray(checks)) throw new HTTPException(400, { message: '"checks" must be an array of check names' })
+  const parsed = await asHttpErrors(async () => parseChecksField(JSON.stringify(checks)))
+  if (parsed) out.checks = parsed
+  return out
+}
 
 async function requireReview(c: Context): Promise<ReviewState> {
   const id = c.req.param('id')

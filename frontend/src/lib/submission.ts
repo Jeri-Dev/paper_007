@@ -3,22 +3,27 @@
 // Everything here except the drop/picker readers is pure, so it is unit-tested.
 // The backend re-validates everything.
 
+import type { CheckKind } from '@/lib/api'
+import { translate, type Lang } from '@/lib/i18n'
+
 export const MAX_TOTAL_SIZE = 200 * 1024 * 1024
 
 /**
  * - pdf: main paper or supplementary PDF
+ * - markdown: the main paper (CONTRACT v2.4) or context (README, notes) read by the reviewer
  * - data: CSV/TSV/XLSX, inspected by the data check
  * - r-script: R / R Markdown, executed by the data check
- * - context: Markdown notes or README, read by the reviewer as context
+ * - python-script: Python, executed by the data check (CONTRACT v2.5)
  * - other-data: stored so scripts can read it, not inspected
  */
-export type LocalKind = 'pdf' | 'data' | 'r-script' | 'context' | 'other-data' | 'ignored'
+export type LocalKind = 'pdf' | 'markdown' | 'data' | 'r-script' | 'python-script' | 'other-data' | 'ignored'
 
 export const KIND_LABELS: Record<LocalKind, string> = {
   pdf: 'PDF',
+  markdown: 'Markdown',
   data: 'Data',
   'r-script': 'R script',
-  context: 'Context',
+  'python-script': 'Python script',
   'other-data': 'Other data',
   ignored: 'Ignored',
 }
@@ -44,9 +49,9 @@ export type PaperGroup = {
   /** Folder the paper came from; null when built from loose files. */
   folder: string | null
   files: SelectedFile[]
-  /** Path of the PDF chosen as the main paper. */
+  /** Path of the main paper: a PDF or a Markdown file. */
   paperFile: string | null
-  /** The user picked the main PDF explicitly: don't re-guess it when files change. */
+  /** The user picked the main paper explicitly: don't re-guess it when files change. */
   mainChosen: boolean
 }
 
@@ -69,6 +74,10 @@ export type ReviewSubmission = {
   files: { file: File; name: string }[]
   manifest: {
     papers: { paperId?: string; paperFile?: string; files: { index: number; path: string }[] }[]
+    /** Checks to run (CONTRACT v2.3); claim extraction always runs. */
+    checks?: CheckKind[]
+    /** Maximum main claims per paper (1–15; the backend default when absent). */
+    maxClaims?: number
   }
 }
 
@@ -79,8 +88,9 @@ const KIND_BY_EXTENSION: Record<string, LocalKind> = {
   xlsx: 'data',
   r: 'r-script',
   rmd: 'r-script',
-  md: 'context',
-  markdown: 'context',
+  py: 'python-script',
+  md: 'markdown',
+  markdown: 'markdown',
   rds: 'other-data',
   rdata: 'other-data',
   rda: 'other-data',
@@ -96,6 +106,7 @@ export const FILE_ACCEPT = [
   'text/csv',
   'text/tab-separated-values',
   'text/markdown',
+  'text/x-python',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ].join(',')
 
@@ -110,9 +121,16 @@ export function classifyPath(path: string): { kind: LocalKind; reason?: string }
   return { kind: 'ignored', reason: ext ? `Unsupported file type (.${ext})` : 'File without extension' }
 }
 
+/** An ignored file's reason (from `classifyPath` or the collection) in `lang`. */
+export function reasonText(reason: string | undefined, lang: Lang): string | undefined {
+  if (!reason) return reason
+  const unsupported = /^Unsupported file type \((\.[^)]*)\)$/.exec(reason)
+  return unsupported ? translate(lang, 'Unsupported file type ({ext})', { ext: unsupported[1] }) : translate(lang, reason)
+}
+
 export const baseName = (path: string) => path.split('/').at(-1) ?? path
 
-const stripPdfExtension = (name: string) => name.replace(/\.pdf$/i, '')
+const stripPaperExtension = (name: string) => name.replace(/\.(pdf|md|markdown)$/i, '')
 
 /** Same rule as the backend's sanitizeId, so the UI shows the id that will be used. */
 export const toPaperId = (name: string) =>
@@ -123,10 +141,32 @@ export const toPaperId = (name: string) =>
 
 const SUPPLEMENT_NAME = /supp|supplement|appendix|\bsi\b/i
 
-/** Best guess for the main paper: a PDF that doesn't look supplementary, preferring the shallowest, then the largest. */
+/** Markdown that describes the submission rather than being the paper (README, notes, changelog…). */
+const NOTES_NAME =
+  /^((readme|read_me|notes?)(_.*)?|changelog|change_log|changes|history|news|todo|license|licence|contributing|code_of_conduct|authors|citation|install|usage|codebook)$/i
+
+/** README/notes/changelog-like Markdown is never picked as the paper automatically (the user can still choose it). */
+export const isNotesMarkdown = (path: string) => NOTES_NAME.test(stripPaperExtension(baseName(path)).replace(/[\s.-]+/g, '_'))
+
+/** Files that can be a paper's main file. */
+export const isPaperCandidate = (file: SelectedFile) => file.kind === 'pdf' || file.kind === 'markdown'
+
+/** The main paper's format, from its path. */
+export const paperFormatOf = (path: string | null | undefined): 'pdf' | 'markdown' | null =>
+  !path ? null : /\.(md|markdown)$/i.test(path) ? 'markdown' : 'pdf'
+
+/**
+ * Best guess for the main paper (CONTRACT v2.4):
+ * - with PDFs: a PDF that doesn't look supplementary, preferring the shallowest, then the largest;
+ * - without PDFs: the largest Markdown file that isn't README/notes/changelog-like.
+ */
 export function guessMainPaper(files: SelectedFile[]): string | null {
   const pdfs = files.filter((f) => f.kind === 'pdf')
-  if (pdfs.length === 0) return null
+  if (pdfs.length === 0) {
+    const markdown = files.filter((f) => f.kind === 'markdown' && !isNotesMarkdown(f.path))
+    if (markdown.length === 0) return null
+    return markdown.reduce((a, b) => (b.file.size > a.file.size ? b : a)).path
+  }
   // Treat _ - . as word boundaries too, so "paper_SI.pdf" counts as supplementary.
   const looksMain = pdfs.filter((f) => !SUPPLEMENT_NAME.test(baseName(f.path).replace(/[_.-]/g, ' ')))
   const pool = looksMain.length > 0 ? looksMain : pdfs
@@ -134,7 +174,15 @@ export function guessMainPaper(files: SelectedFile[]): string | null {
   return pool.reduce((a, b) => (depth(b) < depth(a) || (depth(b) === depth(a) && b.file.size > a.file.size) ? b : a)).path
 }
 
-const KIND_ORDER: Record<LocalKind, number> = { pdf: 0, data: 1, 'r-script': 2, context: 3, 'other-data': 4, ignored: 5 }
+const KIND_ORDER: Record<LocalKind, number> = {
+  pdf: 0,
+  data: 1,
+  'r-script': 2,
+  'python-script': 3,
+  markdown: 4,
+  'other-data': 5,
+  ignored: 6,
+}
 
 const compareFiles = (a: SelectedFile, b: SelectedFile) =>
   KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.path.localeCompare(b.path, undefined, { numeric: true })
@@ -160,15 +208,15 @@ function newGroup(folder: string | null = null): PaperGroup {
 /** Name used when the user hasn't typed one. */
 function defaultName(group: PaperGroup, index: number): string {
   if (group.folder) return group.folder
-  if (group.paperFile) return stripPdfExtension(baseName(group.paperFile))
+  if (group.paperFile) return stripPaperExtension(baseName(group.paperFile))
   return `Paper ${index + 1}`
 }
 
-/** Re-derives the main PDF and the default name after the files changed. */
+/** Re-derives the main paper and the default name after the files changed. */
 function settle(group: PaperGroup, index: number): PaperGroup {
-  const chosenStillThere = group.mainChosen && group.files.some((f) => f.path === group.paperFile && f.kind === 'pdf')
+  const chosenStillThere = group.mainChosen && group.files.some((f) => f.path === group.paperFile && isPaperCandidate(f))
   const paperFile = chosenStillThere ? group.paperFile : guessMainPaper(group.files)
-  // The main PDF first, then by kind and path.
+  // The main paper first, then by kind and path.
   const files = [...group.files].sort((a, b) => Number(b.path === paperFile) - Number(a.path === paperFile) || compareFiles(a, b))
   const next = { ...group, files, paperFile, mainChosen: chosenStillThere }
   return group.nameEdited ? next : { ...next, name: defaultName(next, index) }
@@ -193,13 +241,21 @@ export function mergeFiles(group: PaperGroup, incoming: SelectedFile[]): { group
   return { group: { ...group, files: [...byPath.values()] }, added, updated }
 }
 
+/** A PDF anywhere, or a Markdown paper (not README/notes-like) directly in the folder. */
+function holdsPaper(paths: string[]): boolean {
+  return paths.some((path) => {
+    const { kind } = classifyPath(path)
+    return kind === 'pdf' || (kind === 'markdown' && !path.includes('/') && !isNotesMarkdown(path))
+  })
+}
+
 /**
- * A folder holds several papers when its root has no PDF but at least two subfolders contain one.
- * Returns one entry list per paper subfolder (paths relative to it) plus the files outside them.
+ * A folder holds several papers when its root has no paper (PDF or Markdown) but at least two
+ * subfolders contain one. Returns one entry list per paper subfolder (paths relative to it)
+ * plus the files outside them.
  */
 export function splitPapers(entries: RawEntry[]): { papers: { name: string; entries: RawEntry[] }[]; outside: RawEntry[] } | null {
-  const isPdf = (path: string) => classifyPath(path).kind === 'pdf'
-  if (entries.some((e) => !e.path.includes('/') && isPdf(e.path))) return null
+  if (holdsPaper(entries.filter((e) => !e.path.includes('/')).map((e) => e.path))) return null
 
   const bySubfolder = new Map<string, RawEntry[]>()
   const outside: RawEntry[] = []
@@ -213,7 +269,8 @@ export function splitPapers(entries: RawEntry[]): { papers: { name: string; entr
   }
   const papers: { name: string; entries: RawEntry[] }[] = []
   for (const [folder, list] of bySubfolder) {
-    if (list.some((e) => isPdf(e.path))) papers.push({ name: folder, entries: list.map((e) => ({ ...e, path: e.path.slice(folder.length + 1) })) })
+    const relative = list.map((e) => ({ ...e, path: e.path.slice(folder.length + 1) }))
+    if (holdsPaper(relative.map((e) => e.path))) papers.push({ name: folder, entries: relative })
     else outside.push(...list)
   }
   if (papers.length < 2) return null
@@ -223,24 +280,27 @@ export function splitPapers(entries: RawEntry[]): { papers: { name: string; entr
 
 export type AddResult = {
   collection: Collection
-  /** Short English description of what happened, for a polite live region. */
+  /** Short description of what happened (in `lang`), for a polite live region. */
   message: string
 }
 
 const isEmpty = (group: PaperGroup | undefined) => !!group && group.files.length === 0
 
-function describe(parts: { added: number; updated: number; target: string }[], papersCreated: number): string {
+function describe(parts: { added: number; updated: number; target: string }[], papersCreated: number, lang: Lang): string {
   const added = parts.reduce((n, p) => n + p.added, 0)
   const updated = parts.reduce((n, p) => n + p.updated, 0)
   const bits: string[] = []
-  if (papersCreated > 1) bits.push(`${papersCreated} papers added`)
-  else if (added > 0) bits.push(`${plural(added, 'file')} added to ${parts.at(-1)?.target ?? 'the paper'}`)
-  if (updated > 0) bits.push(`${plural(updated, 'file')} updated`)
-  return bits.join(' · ') || 'Nothing new to add'
+  if (papersCreated > 1) bits.push(translate(lang, '{count} papers added', { count: papersCreated }))
+  else if (added > 0) {
+    const target = parts.at(-1)?.target ?? translate(lang, 'the paper')
+    bits.push(translate(lang, added === 1 ? '{count} file added to {target}' : '{count} files added to {target}', { count: added, target }))
+  }
+  if (updated > 0) bits.push(translate(lang, updated === 1 ? '{count} file updated' : '{count} files updated', { count: updated }))
+  return bits.join(' · ') || translate(lang, 'Nothing new to add')
 }
 
-/** Adds a folder or loose files to the collection, accumulating instead of replacing. */
-export function addToCollection(collection: Collection, addition: Addition, targetId?: string | null): AddResult {
+/** Adds a folder or loose files to the collection, accumulating instead of replacing. `lang` only affects the message. */
+export function addToCollection(collection: Collection, addition: Addition, targetId?: string | null, lang: Lang = 'en'): AddResult {
   const entries = addition.entries.filter((e) => !inHiddenFolder(e.path))
   let groups = [...collection.groups]
   let activeId = collection.activeId
@@ -268,14 +328,14 @@ export function addToCollection(collection: Collection, addition: Addition, targ
 
   if (addition.type === 'files') {
     const files = entries.map((e) => toSelected({ ...e, path: baseName(e.path) }))
-    if (files.length === 0) return { collection, message: 'Nothing new to add' }
+    if (files.length === 0) return { collection, message: translate(lang, 'Nothing new to add') }
     const index = indexOf(targetId ?? activeId)
     if (index >= 0) mergeInto(index, files)
     else createGroup(null, files)
-    return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated) }
+    return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated, lang) }
   }
 
-  if (entries.length === 0) return { collection, message: 'No files found there' }
+  if (entries.length === 0) return { collection, message: translate(lang, 'No files found there') }
   const activeIndex = indexOf(targetId ?? activeId)
   const split = splitPapers(entries)
 
@@ -296,17 +356,16 @@ export function addToCollection(collection: Collection, addition: Addition, targ
         return selected.kind === 'ignored' ? selected : { ...selected, kind: 'ignored' as const, reason: 'Not inside a paper folder' }
       }),
     ]
-    return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated) }
+    return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated, lang) }
   }
 
-  const hasPdf = entries.some((e) => classifyPath(e.path).kind === 'pdf')
-  if (!hasPdf && activeIndex >= 0) {
-    // A folder without a PDF holds materials (data/, code/…) of the active paper: keep it as a subfolder.
+  if (!holdsPaper(entries.map((e) => e.path)) && activeIndex >= 0) {
+    // A folder without a paper holds materials (data/, code/…) of the active paper: keep it as a subfolder.
     mergeInto(
       activeIndex,
       entries.map((e) => toSelected({ ...e, path: `${addition.name}/${e.path}` })),
     )
-    return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated) }
+    return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated, lang) }
   }
 
   // One paper: fill an empty paper, or the only paper when it was built from loose files.
@@ -318,7 +377,7 @@ export function addToCollection(collection: Collection, addition: Addition, targ
       : -1
   if (fillIndex >= 0) mergeInto(fillIndex, files, addition.name)
   else createGroup(addition.name, files)
-  return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated) }
+  return { collection: { groups, activeId, outside }, message: describe(parts, papersCreated, lang) }
 }
 
 /** "Add paper": a new empty paper that receives the next loose files. Reuses a trailing empty one. */
@@ -370,7 +429,16 @@ export function setMainPaper(collection: Collection, groupId: string, path: stri
 export type SelectionSummary = Record<LocalKind, number> & { uploadBytes: number }
 
 export function summarize(files: SelectedFile[]): SelectionSummary {
-  const summary: SelectionSummary = { pdf: 0, data: 0, 'r-script': 0, context: 0, 'other-data': 0, ignored: 0, uploadBytes: 0 }
+  const summary: SelectionSummary = {
+    pdf: 0,
+    markdown: 0,
+    data: 0,
+    'r-script': 0,
+    'python-script': 0,
+    'other-data': 0,
+    ignored: 0,
+    uploadBytes: 0,
+  }
   for (const f of files) {
     summary[f.kind] += 1
     if (f.kind !== 'ignored') summary.uploadBytes += f.file.size
@@ -381,13 +449,14 @@ export function summarize(files: SelectedFile[]): SelectionSummary {
 export const uploadBytes = (collection: Collection) =>
   collection.groups.reduce((n, g) => n + summarize(g.files).uploadBytes, 0)
 
-export function validatePaper(group: PaperGroup): string | null {
-  const label = group.name.trim() || 'This paper'
-  if (group.files.length === 0) return `${label} is empty — add its PDF, or remove it.`
-  const pdfs = group.files.filter((f) => f.kind === 'pdf')
-  if (pdfs.length === 0) return `${label} has no PDF — add the paper itself.`
-  if (!group.paperFile || !pdfs.some((f) => f.path === group.paperFile)) return `Choose the main PDF of ${label}.`
-  if (!toPaperId(group.name)) return 'Every paper needs a name.'
+export function validatePaper(group: PaperGroup, lang: Lang = 'en'): string | null {
+  const label = group.name.trim() || translate(lang, 'This paper')
+  if (group.files.length === 0) return translate(lang, '{label} is empty — add its PDF or Markdown paper, or remove it.', { label })
+  const candidates = group.files.filter(isPaperCandidate)
+  if (candidates.length === 0) return translate(lang, '{label} has no paper — add it as a PDF or Markdown file.', { label })
+  if (!group.paperFile || !candidates.some((f) => f.path === group.paperFile))
+    return translate(lang, 'Choose the main paper of {label} (PDF or Markdown).', { label })
+  if (!toPaperId(group.name)) return translate(lang, 'Every paper needs a name.')
   return null
 }
 
@@ -398,20 +467,22 @@ export type CollectionValidation = {
   error: string | null
 }
 
-export function validateCollection(collection: Collection): CollectionValidation {
+export function validateCollection(collection: Collection, lang: Lang = 'en'): CollectionValidation {
   const papers: Record<string, string> = {}
   for (const g of collection.groups) {
-    const problem = validatePaper(g)
+    const problem = validatePaper(g, lang)
     if (problem) papers[g.id] = problem
   }
   const bytes = uploadBytes(collection)
   const sizeError =
-    bytes > MAX_TOTAL_SIZE ? `That's ${formatBytes(bytes)} of files; the limit is ${formatBytes(MAX_TOTAL_SIZE)}.` : null
+    bytes > MAX_TOTAL_SIZE
+      ? translate(lang, "That's {size} of files; the limit is {limit}.", { size: formatBytes(bytes), limit: formatBytes(MAX_TOTAL_SIZE) })
+      : null
   return { papers, error: sizeError ?? Object.values(papers)[0] ?? null }
 }
 
-/** Multipart order + manifest (CONTRACT §1). Null while the collection is empty or invalid. */
-export function buildSubmission(collection: Collection): ReviewSubmission | null {
+/** Multipart order + manifest (CONTRACT §1, v2.3). Null while the collection is empty or invalid. */
+export function buildSubmission(collection: Collection, checks?: readonly CheckKind[], maxClaims?: number): ReviewSubmission | null {
   if (collection.groups.length === 0 || validateCollection(collection).error) return null
   const files: ReviewSubmission['files'] = []
   const papers = collection.groups.map((group) => {
@@ -423,7 +494,7 @@ export function buildSubmission(collection: Collection): ReviewSubmission | null
       })
     return { paperId: toPaperId(group.name), paperFile: group.paperFile ?? undefined, files: entries }
   })
-  return { files, manifest: { papers } }
+  return { files, manifest: { papers, ...(checks ? { checks: [...checks] } : {}), ...(maxClaims ? { maxClaims } : {}) } }
 }
 
 // --- Reading what the user added (browser APIs) ---

@@ -43,7 +43,7 @@ describe('isSafeId', () => {
 
 describe('contentTypeFor', () => {
   it('serves code, data and notes as UTF-8 text and binaries with their type', () => {
-    for (const p of ['a.R', 'b.Rmd', 'c.md', 'd.csv', 'e.tsv', 'f.txt', 'g.json']) expect(contentTypeFor(p)).toBe('text/plain; charset=utf-8')
+    for (const p of ['a.R', 'b.Rmd', 'c.md', 'd.csv', 'e.tsv', 'f.txt', 'g.json', 'h.py', '_paper007/model.R.out.log']) expect(contentTypeFor(p)).toBe('text/plain; charset=utf-8')
     expect(contentTypeFor('paper.PDF')).toBe('application/pdf')
     expect(contentTypeFor('data.xlsx')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     expect(contentTypeFor('data.rds')).toBe('application/octet-stream')

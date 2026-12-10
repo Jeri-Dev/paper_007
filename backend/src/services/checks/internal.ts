@@ -4,12 +4,16 @@
 //     se consulta, con tope, cuando los números no aparecen).
 // (b) Contradicciones: pares candidatos deterministas (mismos términos y la misma magnitud con otro valor,
 //     o afirmaciones de sentido opuesto) que el modelo confirma, con tope de llamadas.
+// Las afirmaciones generadas a partir de filas de tabla (`claim.tableRow`) no reciben apoyo de su propia
+// tabla (sería circular; las verifica la comprobación de datos) ni entran en los pares: se usan para
+// contrastar los números del texto con la fila y columna que nombran (determinista).
 
 import * as z from 'zod'
 import { createLlmAsker, verifyQuote, type LlmAsker } from '../../lib/llm-ask.js'
+import { locateQuoteLine } from '../../lib/markdown-paper.js'
 import { extractNumbers, numbersMatch, type ExtractedNumber } from '../../lib/numbers.js'
 import { normalizeForMatch } from '../../lib/references.js'
-import { contentTerms, intersectionSize, jaccard, termSet } from '../../lib/text-similarity.js'
+import { contentTerms, foldText, intersectionSize, jaccard, termSet } from '../../lib/text-similarity.js'
 import {
   buildContradictionUserPrompt,
   buildQuantityUserPrompt,
@@ -45,7 +49,8 @@ export function createInternalCheck(options: InternalCheckOptions): Check<Intern
 
 // --- Documento: páginas del artículo y de los suplementos ---
 
-export type DocPage = { origin: 'paper' | 'supplement'; path?: string; page: number; lines: string[] }
+/** `startLine`: solo artículos en Markdown, línea (1-based) del .md donde empieza la página (ver lib/markdown-paper.ts). */
+export type DocPage = { origin: 'paper' | 'supplement'; path?: string; page: number; lines: string[]; startLine?: number }
 
 export type Caption = {
   /** Clave de búsqueda, p. ej. "table:2", "sfigure:1", "equation:3", "appendix:A". */
@@ -58,7 +63,12 @@ export type Caption = {
 }
 
 export function buildDocPages(ctx: Pick<CheckContext, 'pdf' | 'supplements'>): DocPage[] {
-  const pages: DocPage[] = ctx.pdf.pages.map((p) => ({ origin: 'paper', page: p.page, lines: p.text.split('\n') }))
+  const pages: DocPage[] = ctx.pdf.pages.map((p) => ({
+    origin: 'paper',
+    page: p.page,
+    lines: p.text.split('\n'),
+    ...(typeof p.startLine === 'number' ? { startLine: p.startLine } : {}),
+  }))
   for (const s of ctx.supplements) {
     for (const p of s.pdf.pages) pages.push({ origin: 'supplement', path: s.path, page: p.page, lines: p.text.split('\n') })
   }
@@ -200,14 +210,35 @@ function clip(text: string, max = MAX_QUOTE_CHARS): string {
 function docSource(doc: DocPage, quote: string, label?: string, section?: string | null): SourceLocation {
   if (doc.origin === 'supplement') return { type: 'supplement', path: doc.path!, page: doc.page, quote: clip(quote) }
   const src: SourceLocation = { type: 'paper', page: doc.page, quote: clip(quote) }
+  const line = docLine(doc, quote)
+  if (line !== null) src.line = line
   if (section !== undefined) src.section = section
   if (label?.includes('Table')) src.table = label
   else if (label?.includes('Figure')) src.figure = label
   return src
 }
 
+/** Artículos en Markdown: línea (1-based) del .md donde está `quote` dentro de la página. */
+function docLine(doc: Pick<DocPage, 'lines' | 'startLine'>, quote: string): number | null {
+  if (typeof doc.startLine !== 'number') return null
+  return doc.startLine + (locateQuoteLine(doc.lines, quote) ?? 0)
+}
+
 function claimSource(claim: Claim): SourceLocation {
-  return { type: 'paper', page: claim.page, section: claim.section, quote: clip(claim.quote, 400) }
+  const src: SourceLocation = { type: 'paper', page: claim.page, section: claim.section, quote: clip(claim.quote, 400) }
+  if (typeof claim.line === 'number') src.line = claim.line
+  return src
+}
+
+/** "p. 3" (PDF) o "line 120" (Markdown). */
+function claimWhere(claim: Claim): string {
+  return typeof claim.line === 'number' ? `line ${claim.line}` : `p. ${claim.page}`
+}
+
+function docWhere(doc: DocPage, quote?: string): string {
+  const line = quote !== undefined ? docLine(doc, quote) : null
+  if (line !== null) return `line ${line}`
+  return typeof doc.startLine === 'number' ? `line ${doc.startLine}` : `p. ${doc.page}`
 }
 
 // --- Números ---
@@ -225,6 +256,24 @@ function significantDigits(n: ExtractedNumber): number {
 /** ¿Es un número poco ambiguo (≥3 cifras significativas con decimales, o un porcentaje)? */
 export function informative(n: ExtractedNumber): boolean {
   return (n.decimals > 0 && significantDigits(n) >= 3) || (n.percent && significantDigits(n) >= 2)
+}
+
+/**
+ * ¿Es `n` un valor derivado de dos números encontrados (cambio relativo en %, o diferencia)? P. ej.
+ * "4.51 vs 4.01 kg, an increase of 12.4%" o "22.1% vs 19.8%, a difference of 2.3 points". Tolerancia:
+ * una unidad del último decimal de `n` (los autores truncan o redondean).
+ */
+export function derivedValue(n: ExtractedNumber, found: ExtractedNumber[]): string | null {
+  const tolerance = Math.pow(10, -n.decimals) + 1e-9
+  for (const a of found) {
+    for (const b of found) {
+      if (a === b || a.value === b.value) continue
+      const relative = b.value !== 0 ? (100 * Math.abs(a.value - b.value)) / Math.abs(b.value) : NaN
+      if (n.percent && Math.abs(relative - Math.abs(n.value)) <= tolerance) return `the relative change from ${b.raw} to ${a.raw}`
+      if (Math.abs(Math.abs(a.value - b.value) - Math.abs(n.value)) <= tolerance && a.percent === b.percent) return `the difference between ${a.raw} and ${b.raw}`
+    }
+  }
+  return null
 }
 
 /** Línea con aspecto de fila de tabla: al menos dos números y pocas palabras. */
@@ -463,24 +512,52 @@ const quantitySchema = z.object({ quantity: z.string(), dataset: z.string(), sub
 
 export type QuantityDescription = z.infer<typeof quantitySchema>
 
-const SUBJECT_GENERIC = new Set(['our', 'model', 'method', 'proposed', 'approach', 'system', 'network', 'study', 'work', 'paper', 'author'])
+/**
+ * Palabras del sujeto que no distinguen nada: el propio trabajo ("our model") y los "contenedores" de una
+ * condición ("plots with mulch" ≈ "mulched soil"). Los calificativos (base/big, treatment/control) siguen contando.
+ */
+const SUBJECT_GENERIC = new Set([
+  'our', 'model', 'method', 'proposed', 'approach', 'system', 'network', 'study', 'work', 'paper', 'author',
+  'plot', 'group', 'sample', 'participant', 'patient', 'individual', 'site', 'unit', 'arm', 'condition',
+])
+/**
+ * Palabras que el modelo pequeño añade o cambia al describir la misma medida ("test score" / "overall score")
+ * o el mismo conjunto de datos ("GLUE" / "GLUE test set", "trial participants" / "population of participants").
+ * No incluyen nada que distinga magnitudes (mean/median, accuracy/F1) ni grupos (treatment, control, group).
+ */
+const QUANTITY_GENERIC = new Set(['score', 'value', 'result', 'test', 'set', 'overall', 'total', 'reported', 'final', 'measure', 'metric'])
+const DATASET_GENERIC = new Set(['test', 'set', 'task', 'data', 'dataset', 'benchmark', 'population', 'trial', 'study', 'sample', 'cohort', 'split'])
 
 /**
  * ¿Describen las dos descripciones del modelo la misma magnitud? Misma medida, mismo conjunto de datos
  * (obligatorio: sin él no se puede afirmar nada) y sujetos compatibles ("our model" ≈ "our big model").
+ * Medida y conjunto de datos se comparan sin palabras genéricas, aceptando que la descripción corta esté
+ * contenida en la larga; el sujeto sigue siendo estricto (base vs big, sistemas distintos → no).
  */
 export function sameQuantity(x: QuantityDescription, y: QuantityDescription): boolean {
   const filled = (t: string) => t.trim() !== '' && !/^(none|empty|n\/a|null|unknown|not specified)$/i.test(t.trim())
   const tokens = (t: string) => new Set(contentTermsWithNumbers(t))
-  if (!filled(x.quantity) || !filled(y.quantity) || jaccard(tokens(x.quantity), tokens(y.quantity)) < 0.6) return false
   const subset = (p: Set<string>, q: Set<string>) => [...p].every((t) => q.has(t))
+  const without = (set: Set<string>, generic: Set<string>) => new Set([...set].filter((t) => !generic.has(t)))
+
+  /** Descripciones equivalentes: núcleos (sin genéricas) iguales, uno contenido en el otro o casi iguales. */
+  const equivalent = (a: string, b: string, generic: Set<string>, minJaccard: number) => {
+    const ta = tokens(a)
+    const tb = tokens(b)
+    const ca = without(ta, generic)
+    const cb = without(tb, generic)
+    // Solo palabras genéricas en ambas ("test score" / "overall score"): basta con compartir alguna.
+    if (ca.size === 0 && cb.size === 0) return intersectionSize(ta, tb) > 0
+    // Una sin núcleo y la otra con él ("score" / "accuracy"): no se puede afirmar que sea lo mismo.
+    if (ca.size === 0 || cb.size === 0) return false
+    return subset(ca, cb) || subset(cb, ca) || jaccard(ca, cb) >= minJaccard
+  }
+
+  if (!filled(x.quantity) || !filled(y.quantity) || !equivalent(x.quantity, y.quantity, QUANTITY_GENERIC, 0.6)) return false
   // Conjunto de datos: uno contenido en el otro ("WMT 2014 English-French" ⊂ "... translation task") o casi iguales.
-  if (!filled(x.dataset) || !filled(y.dataset)) return false
-  const dx = tokens(x.dataset)
-  const dy = tokens(y.dataset)
-  if (!subset(dx, dy) && !subset(dy, dx) && jaccard(dx, dy) < 0.8) return false
-  const sx = new Set([...tokens(filled(x.subject) ? x.subject : '')].filter((t) => !SUBJECT_GENERIC.has(t)))
-  const sy = new Set([...tokens(filled(y.subject) ? y.subject : '')].filter((t) => !SUBJECT_GENERIC.has(t)))
+  if (!filled(x.dataset) || !filled(y.dataset) || !equivalent(x.dataset, y.dataset, DATASET_GENERIC, 0.8)) return false
+  const sx = without(tokens(filled(x.subject) ? x.subject : ''), SUBJECT_GENERIC)
+  const sy = without(tokens(filled(y.subject) ? y.subject : ''), SUBJECT_GENERIC)
   return subset(sx, sy) || subset(sy, sx)
 }
 
@@ -489,12 +566,151 @@ function contentTermsWithNumbers(text: string): string[] {
 }
 
 function where(claim: Claim): string {
-  return `p. ${claim.page}${claim.section ? `, ${claim.section}` : ''}`
+  return `${claimWhere(claim)}${claim.section ? `, ${claim.section}` : ''}`
+}
+
+// --- Texto frente a filas de tabla (afirmaciones con `tableRow`) ---
+
+export type RowComparison = { row: Claim; cell: { header: string; value: string }; number: ExtractedNumber; cellValue: string }
+
+/** Ventana de texto tras la etiqueta de la fila en la que se buscan sus valores. */
+const ROW_WINDOW_CHARS = 80
+/** Diferencia relativa máxima para tratar dos valores como la misma magnitud con otro valor. */
+const ROW_CONFLICT_MAX_DIFF = 0.25
+
+/** Último tramo de la etiqueta ("Model 1 › Male sex › Odds ratio" → "Odds ratio"), sin acentos ni mayúsculas. */
+function rowLabelKey(row: Claim): string {
+  return foldText(row.tableRow!.label.split(' › ').at(-1)!).replace(/\s+/g, ' ').trim()
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Compara los números de una afirmación en prosa con las filas de tabla cuya etiqueta menciona
+ * ("Aventura 60%" frente a la fila Aventura, columna "Proporción satisfecha" = 57.8%).
+ * - Coincidencia: un número tras la etiqueta igual (con su redondeo) a una celda de esa fila.
+ * - Conflicto: el primer número tras la etiqueta (o uno precedido por palabras de una cabecera), del
+ *   mismo tipo (porcentaje o no) que una única celda candidata, distinto pero cercano (≤ 25 %).
+ * Etiquetas de menos de tres letras o compartidas por filas con valores distintos se ignoran salvo
+ * que la cabecera las desambigüe.
+ */
+export function compareWithTableRows(quote: string, rows: Claim[]): { matches: RowComparison[]; conflicts: RowComparison[] } {
+  const matches: RowComparison[] = []
+  const conflicts: RowComparison[] = []
+  const folded = foldText(quote)
+  const byLabel = new Map<string, Claim[]>()
+  for (const row of rows) {
+    const key = rowLabelKey(row)
+    if ((key.match(/\p{L}/gu) ?? []).length < 3) continue
+    byLabel.set(key, [...(byLabel.get(key) ?? []), row])
+  }
+
+  // Menciones de etiquetas (palabra completa), en orden de aparición.
+  const mentions: { key: string; start: number; end: number }[] = []
+  for (const key of byLabel.keys()) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(key)}(?![\\p{L}\\p{N}])`, 'gu')
+    for (const m of folded.matchAll(re)) mentions.push({ key, start: m.index, end: m.index + m[0].length })
+  }
+  if (mentions.length === 0) return { matches, conflicts }
+  mentions.sort((a, b) => a.start - b.start)
+  // foldText conserva las posiciones salvo en caracteres combinados: los números se buscan en el texto plegado.
+  const numbers = extractNumbers(folded).filter((n) => !n.likelyYear && !mentions.some((m) => n.index >= m.start && n.index < m.end))
+
+  const cellNumbers = (value: string) => extractNumbers(foldText(value))
+  const sameKind = (n: ExtractedNumber, value: string) => {
+    const first = cellNumbers(value)[0]
+    return first !== undefined && first.percent === n.percent
+  }
+
+  mentions.forEach((mention, i) => {
+    const next = mentions[i + 1]?.start ?? folded.length
+    const windowEnd = Math.min(next, mention.end + ROW_WINDOW_CHARS)
+    let inWindow = numbers.filter((n) => n.index >= mention.end && n.index < windowEnd)
+    // "60% de Aventura": sin números detrás, el último número justo delante.
+    if (inWindow.length === 0) {
+      const previous = mentions[i - 1]?.end ?? 0
+      const before = numbers.filter((n) => n.index < mention.start && n.index >= Math.max(previous, mention.start - 40))
+      inWindow = before.slice(-1)
+    }
+    const candidates = byLabel.get(mention.key)!
+    inWindow.forEach((n, position) => {
+      // ¿Coincide con alguna celda de alguna fila con esa etiqueta?
+      for (const row of candidates) {
+        for (const cell of row.tableRow!.cells) {
+          if (cellNumbers(cell.value).some((c) => numbersMatch(n, c.value) || numbersMatch(c, n.value))) {
+            matches.push({ row, cell, number: n, cellValue: cell.value })
+            return
+          }
+        }
+      }
+      if (!(n.decimals > 0 || n.percent || Math.abs(n.value) >= 10)) return
+      // Palabras justo antes del número (tras la etiqueta): pueden nombrar la columna.
+      const context = termSet(folded.slice(Math.max(mention.end, n.index - 40), n.index))
+      const options: { row: Claim; cell: { header: string; value: string } }[] = []
+      for (const row of candidates) {
+        const kind = row.tableRow!.cells.filter((c) => sameKind(n, c.value))
+        const named = kind.filter((c) => intersectionSize(termSet(c.header), context) > 0)
+        if (named.length > 0) options.push(...named.map((cell) => ({ row, cell })))
+        else if (position === 0 && kind.length === 1) options.push({ row, cell: kind[0]! })
+      }
+      if (options.length !== 1) return
+      const { row, cell } = options[0]!
+      const c = cellNumbers(cell.value)[0]!
+      const scale = n.percent || !c.percent ? 1 : 100
+      if (relativeDiff(c.value * scale, n.value) <= ROW_CONFLICT_MAX_DIFF) conflicts.push({ row, cell, number: n, cellValue: cell.value })
+    })
+  })
+  return { matches, conflicts }
+}
+
+/** "Table 2" si el título de la tabla empieza por su número; si no, el título entre comillas. */
+function tableName(row: Claim): string {
+  const label = row.references.tables.find((t) => row.tableRow!.table.startsWith(t))
+  return label ?? `the table "${clip(row.tableRow!.table, 80)}"`
+}
+
+function tableRowSource(row: Claim): SourceLocation {
+  const label = row.references.tables.find((t) => row.tableRow!.table.startsWith(t))
+  const src: SourceLocation = { type: 'paper', page: row.page, section: row.section, quote: clip(row.quote, 400), table: label ?? row.tableRow!.table }
+  if (typeof row.line === 'number') src.line = row.line
+  return src
 }
 
 // --- Verificación ---
 
 type SupportEntry = InternalArtifacts['support'][number]
+
+/** Números no encontrados que se obtienen de dos encontrados → nota en inglés ("12.4% matches the relative change from 4.01 to 4.51"). */
+function derivedNotes(missing: ExtractedNumber[], found: ExtractedNumber[]): Map<ExtractedNumber, string> {
+  const notes = new Map<ExtractedNumber, string>()
+  for (const n of missing) {
+    const how = derivedValue(n, found)
+    if (how) notes.set(n, `${n.raw} matches ${how}`)
+  }
+  return notes
+}
+
+/** Hallazgo de coincidencia parcial: unos valores están en la tabla y otros no (no evaluable). */
+function partialMatch(
+  group: ClaimGroup,
+  claim: Claim,
+  labels: string,
+  found: ExtractedNumber[],
+  missing: ExtractedNumber[],
+  hitSources: SourceLocation[],
+): NewFinding {
+  return {
+    check: 'internal',
+    claimIds: group.ids,
+    verdict: 'cannot_assess',
+    severity: 'info',
+    title: `Only some reported values found in ${labels}`,
+    detail: `${found.map((n) => n.raw).join(', ')} from the claim appear in ${labels}, but ${missing.map((n) => n.raw).join(', ')} could not be found there, so the claim cannot be fully checked against it.`,
+    sources: [...hitSources, claimSource(claim)],
+  }
+}
 
 async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = {}): Promise<CheckResult<InternalArtifacts>> {
   const maxSupportCalls = options.maxSupportLlmCalls ?? MAX_SUPPORT_LLM_CALLS
@@ -512,7 +728,12 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
   const tableCaptions = captions.filter((c) => c.key.includes('table:'))
   const findings: NewFinding[] = []
   const supportByGroup = new Map<ClaimGroup, { status: SupportEntry['status']; sources: SourceLocation[] }>()
-  const groups = groupClaims(ctx.claims)
+  const allGroups = groupClaims(ctx.claims)
+  // Las afirmaciones hechas a partir de una fila de tabla no se "apoyan" en su propia tabla (sería
+  // circular): su verificación es la de los datos. Aquí solo sirven para contrastar el texto (paso 1b).
+  const tableRowGroups = allGroups.filter((g) => g.claim.tableRow)
+  for (const g of tableRowGroups) supportByGroup.set(g, { status: 'none', sources: [] })
+  const groups = allGroups.filter((g) => !g.claim.tableRow)
   const missingRefs = new Map<string, { label: string; groups: ClaimGroup[] }>()
   type LlmCandidate = { group: ClaimGroup; caption: Caption; priority: number }
   const llmCandidates: LlmCandidate[] = []
@@ -574,28 +795,33 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
         }
       }
       const hits = [...found.values()]
-      const missing = numbers.filter((n) => !found.has(n))
+      const derived = derivedNotes(numbers.filter((n) => !found.has(n)), hits.map((h) => h.number))
+      const missing = numbers.filter((n) => !found.has(n) && !derived.has(n))
 
       if (hits.length > 0) {
         const hitSources = hits.map((h) => docSource(h.caption.doc, h.line, h.caption.label))
         sources.push(...hitSources)
-        // Apoyo si aparece algún número poco ambiguo, o todos los números.
-        if (hits.some((h) => informative(h.number)) || missing.length === 0) {
+        const inTable = hits.some((h) => h.tableLike)
+        const labels = [...new Set(hits.map((h) => h.caption.label))].join(', ')
+        // Verificada si aparece algún número poco ambiguo (o todos) y no falta ninguno poco ambiguo;
+        // si faltan, la coincidencia es parcial y no se puede evaluar (CONTRACT v2.1).
+        if ((hits.some((h) => informative(h.number)) || missing.length === 0) && !missing.some(informative)) {
           checked = true
           status = 'supported'
-          const inTable = hits.some((h) => h.tableLike)
-          const labels = [...new Set(hits.map((h) => h.caption.label))].join(', ')
           findings.push({
             check: 'internal',
             claimIds: group.ids,
-            verdict: 'supported',
+            verdict: 'verified',
             severity: 'info',
             title: inTable ? `Reported values found in ${labels}` : `Reported values found in the text near ${labels}`,
             detail:
               `${hits.map((h) => h.number.raw).join(', ')} from the claim appear ${inTable ? 'in' : 'on the same page as'} ${labels}.` +
+              [...derived.values()].map((note) => ` ${note}.`).join('') +
               (missing.length > 0 ? ` Not found there: ${missing.map((n) => n.raw).join(', ')}.` : ''),
             sources: [...hitSources, claimSource(claim)],
           })
+        } else if (hits.some((h) => informative(h.number))) {
+          findings.push(partialMatch(group, claim, labels, hits.map((h) => h.number), missing, hitSources))
         }
       }
 
@@ -613,7 +839,7 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
           verdict: 'contradicted',
           severity: 'minor',
           title: `Value differs from ${c.label}: ${n.raw} in the text vs ${m.value.raw} in the table`,
-          detail: `The claim reports ${n.raw}, but the closest matching row of ${c.label} (p. ${c.doc.page}) shows ${m.value.raw}: "${clip(m.line, 160)}".`,
+          detail: `The claim reports ${n.raw}, but the closest matching row of ${c.label} (${docWhere(c.doc, m.line)}) shows ${m.value.raw}: "${clip(m.line, 160)}".`,
           sources: [claimSource(claim), docSource(c.doc, m.line, c.label)],
         })
       }
@@ -642,7 +868,16 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
         .map((c) => ({ c, res: searchNumbers(numbers, evidenceLines(c, claim.quote), true) }))
         .filter(({ res }) => res.found.some((h) => informative(h.number)))
         .sort((x, y) => y.res.found.length - x.res.found.length)[0]
-      if (best) {
+      const derived = best ? derivedNotes(best.res.missing, best.res.found.map((h) => h.number)) : new Map<ExtractedNumber, string>()
+      if (best) best.res.missing = best.res.missing.filter((n) => !derived.has(n))
+      if (best && best.res.missing.some(informative)) {
+        // Solo una parte de los valores está en la tabla: coincidencia parcial, no evaluable.
+        const { c, res } = best
+        status = 'weak'
+        const hitSources = res.found.map((h) => docSource(c.doc, h.line, c.label))
+        sources.push(...hitSources)
+        findings.push(partialMatch(group, claim, c.label, res.found.map((h) => h.number), res.missing, hitSources))
+      } else if (best) {
         const { c, res } = best
         status = 'supported'
         const hitSources = res.found.map((h) => docSource(c.doc, h.line, c.label))
@@ -650,11 +885,12 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
         findings.push({
           check: 'internal',
           claimIds: group.ids,
-          verdict: 'supported',
+          verdict: 'verified',
           severity: 'info',
           title: `Reported values match ${c.label}`,
           detail:
-            `The claim does not cite a table, but ${res.found.map((h) => h.number.raw).join(', ')} appear in ${c.label} (p. ${c.doc.page}).` +
+            `The claim does not cite a table, but ${res.found.map((h) => h.number.raw).join(', ')} appear in ${c.label} (${docWhere(c.doc, c.doc.lines[c.line] ?? '')}).` +
+            [...derived.values()].map((note) => ` ${note}.`).join('') +
             (res.missing.length > 0 ? ` Not found there: ${res.missing.map((n) => n.raw).join(', ')}.` : ''),
           sources: [...hitSources, claimSource(claim)],
         })
@@ -694,14 +930,15 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
     }
 
     if (status === 'none' && claim.importance === 'main' && ['result', 'comparison', 'conclusion'].includes(claim.type)) {
+      // Sin evidencia no hay veredicto: no se puede evaluar dentro del artículo (no es una contradicción).
       findings.push({
         check: 'internal',
         claimIds: group.ids,
-        verdict: 'unsupported',
+        verdict: 'cannot_assess',
         severity: 'minor',
         title: 'No in-paper evidence cited',
         detail:
-          'This main claim does not point to any table, figure, supplementary item or citation, its values were not found in any table, and no related result elsewhere in the paper was identified.',
+          'This main claim cannot be assessed within the paper: it does not point to any table, figure, supplementary item or citation, its values were not found in any table, and no related result elsewhere in the paper was identified.',
         sources: [claimSource(claim)],
       })
     }
@@ -713,15 +950,63 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
     findings.push({
       check: 'internal',
       claimIds: affected.flatMap((g) => g.ids),
-      verdict: 'unsupported',
+      verdict: 'cannot_assess',
       severity: 'minor',
       title: `${label} is cited but not found in the paper`,
-      detail: `No caption for ${label} was found in the extracted text of the paper${ctx.supplements.length > 0 ? ' or its supplementary PDFs' : ''}. It may be missing, mislabeled, or rendered as an image.`,
+      detail: `No caption for ${label} was found in the extracted text of the paper${ctx.supplements.length > 0 ? ' or its supplementary PDFs' : ''}, so the claim cannot be checked against it. It may be missing, mislabeled, or rendered as an image.`,
       sources: [claimSource(first)],
     })
   }
 
+  // 1b) Texto frente a las filas de tabla: un número del texto que no coincide con la celda de la fila
+  //     que nombra es una contradicción; si todos coinciden, la tabla apoya la afirmación.
+  const tableRows = tableRowGroups.map((g) => g.claim)
+  const resolvedByRows = new Set<ClaimGroup>()
+  if (tableRows.length > 0) {
+    for (const group of groups) {
+      const { claim } = group
+      const { matches, conflicts } = compareWithTableRows(claim.quote, tableRows)
+      const entry = supportByGroup.get(group)!
+      for (const c of conflicts) {
+        const name = tableName(c.row)
+        // Ya señalado por la comparación con el pie de la tabla.
+        if (findings.some((f) => f.verdict === 'contradicted' && f.claimIds.includes(claim.id) && f.title.includes(`${c.number.raw} in the text`))) continue
+        resolvedByRows.add(group)
+        findings.push({
+          check: 'internal',
+          claimIds: group.ids,
+          verdict: 'contradicted',
+          severity: claim.importance === 'main' ? 'major' : 'minor',
+          title: `Value differs from ${name}: ${c.number.raw} in the text vs ${c.cellValue} in the table`,
+          detail: `The claim reports ${c.number.raw} for "${c.row.tableRow!.label}", but that row of ${name} (${claimWhere(c.row)}) shows ${c.cell.header} = ${c.cellValue}: "${clip(c.row.quote, 160)}".`,
+          sources: [claimSource(claim), tableRowSource(c.row)],
+        })
+      }
+      if (conflicts.length > 0 || matches.length === 0 || entry.status === 'supported') continue
+      if (!matches.some((m) => informative(m.number))) continue
+      resolvedByRows.add(group)
+      const rows = [...new Set(matches.map((m) => m.row))]
+      entry.status = 'supported'
+      entry.sources.push(...rows.map(tableRowSource))
+      // Ya no falta evidencia en el artículo.
+      for (let i = findings.length - 1; i >= 0; i--) {
+        const f = findings[i]!
+        if (f.title === 'No in-paper evidence cited' && f.claimIds.includes(claim.id)) findings.splice(i, 1)
+      }
+      findings.push({
+        check: 'internal',
+        claimIds: group.ids,
+        verdict: 'verified',
+        severity: 'info',
+        title: `Reported values match ${tableName(rows[0]!)}`,
+        detail: `${matches.map((m) => `${m.number.raw} (${m.row.tableRow!.label}, ${m.cell.header} = ${m.cellValue})`).join('; ')} appear in the corresponding row${rows.length > 1 ? 's' : ''} of ${tableName(rows[0]!)}.`,
+        sources: [...rows.map(tableRowSource), claimSource(claim)],
+      })
+    }
+  }
+
   // 2) Apoyo con el modelo para tablas/figuras sin números coincidentes.
+  for (let i = llmCandidates.length - 1; i >= 0; i--) if (resolvedByRows.has(llmCandidates[i]!.group)) llmCandidates.splice(i, 1)
   llmCandidates.sort((a, b) => b.priority - a.priority)
   const supportBatch = llmCandidates.slice(0, maxSupportCalls)
   for (const [i, { group, caption }] of supportBatch.entries()) {
@@ -751,7 +1036,7 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
       findings.push({
         check: 'internal',
         claimIds: group.ids,
-        verdict: 'supported',
+        verdict: 'verified',
         severity: 'info',
         title: `${caption.label} supports the claim`,
         detail: clip(answer.explanation, 400) || `${caption.label} shows what the claim states.`,
@@ -850,7 +1135,7 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
       title:
         pair.reason === 'numeric'
           ? `Inconsistent values within the paper (${pair.detail})`
-          : `Claims on p. ${a.page} and p. ${b.page} point in opposite directions`,
+          : `Claims on ${claimWhere(a)} and ${claimWhere(b)} point in opposite directions`,
       detail: `${where(a)} says "${clip(a.quote, 200)}", while ${where(b)} says "${clip(b.quote, 200)}". ${explanation}`.trim(),
       sources: [claimSource(a), claimSource(b)],
     }
@@ -864,7 +1149,7 @@ async function internalCheck(ctx: CheckContext, options: InternalCheckOptions = 
   ctx.progress({ message: 'Internal consistency check finished', done: groups.length, total: groups.length })
 
   const support: SupportEntry[] = []
-  for (const group of groups) {
+  for (const group of allGroups) {
     const s = supportByGroup.get(group)!
     for (const claimId of group.ids) support.push({ claimId, status: s.status, sources: s.sources })
   }
@@ -893,7 +1178,7 @@ export function countMentions(text: string): CountMention[] {
 
 function compareContextCounts(ctx: CheckContext): NewFinding[] {
   if (ctx.contextDocs.length === 0) return []
-  const paper = ctx.pdf.pages.flatMap((p) => countMentions(p.text).map((m) => ({ ...m, page: p.page })))
+  const paper = ctx.pdf.pages.flatMap((p) => countMentions(p.text).map((m) => ({ ...m, page: p.page, startLine: p.startLine })))
   const findings: NewFinding[] = []
   const reported = new Set<string>()
   for (const doc of ctx.contextDocs) {
@@ -914,7 +1199,9 @@ function compareContextCounts(ctx: CheckContext): NewFinding[] {
         title: `Different number of ${m.noun} in ${doc.path} and in the paper`,
         detail: `${doc.path} mentions ${m.value} ${m.noun}, but the paper reports ${p.value} ${m.noun}.`,
         sources: [
-          { type: 'paper', page: p.page, quote: clip(p.text) },
+          typeof p.startLine === 'number'
+            ? { type: 'paper', page: p.page, line: p.startLine + p.line, quote: clip(p.text) }
+            : { type: 'paper', page: p.page, quote: clip(p.text) },
           { type: 'file', path: doc.path, line: m.line + 1, quote: clip(m.text) },
         ],
       })

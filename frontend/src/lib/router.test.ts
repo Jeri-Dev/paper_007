@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dossierHref, parseRoute, reviewHref, routeHref } from '@/lib/router'
+import { dossierHref, howItWorksHref, parseRoute, reviewHref, routeHref } from '@/lib/router'
 
 describe('parseRoute', () => {
   it('parses the home page', () => {
@@ -15,6 +15,13 @@ describe('parseRoute', () => {
   it('decodes segments and ignores query strings', () => {
     expect(parseRoute('#/reviews/rv%201/papers/a%2Fb?tab=findings')).toEqual({ name: 'dossier', reviewId: 'rv 1', paperId: 'a/b' })
     expect(parseRoute('#/reviews/%E0%A4%A')).toEqual({ name: 'review', reviewId: '%E0%A4%A' })
+  })
+
+  it('parses the how-it-works page', () => {
+    expect(parseRoute('#/how-it-works')).toEqual({ name: 'how-it-works' })
+    expect(parseRoute('#/how-it-works/')).toEqual({ name: 'how-it-works' })
+    expect(parseRoute('#/benchmarks')).toEqual({ name: 'not-found', path: '/benchmarks' })
+    expect(parseRoute(howItWorksHref())).toEqual({ name: 'how-it-works' })
   })
 
   it('reports unknown paths', () => {

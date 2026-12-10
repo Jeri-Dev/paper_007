@@ -1,5 +1,5 @@
-// Verificación 4: búsqueda web. Para las afirmaciones principales que las verificaciones anteriores
-// no resolvieron, busca fuentes independientes (excluyendo el propio artículo) y pide al modelo un
+// Verificación 4: búsqueda web (Tavily, CONTRACT v2.8). Para las afirmaciones principales que las verificaciones
+// anteriores no resolvieron, busca fuentes independientes (excluyendo el propio artículo) y pide al modelo un
 // veredicto con una cita literal que se valida contra el texto descargado.
 
 import * as z from 'zod'
@@ -8,18 +8,18 @@ import { completeJson } from '../../lib/llm.js'
 import { extractNumbers, numbersMatch } from '../../lib/numbers.js'
 import { normalizeForMatch } from '../../lib/references.js'
 import {
+  createWebSearcher,
   fetchPage,
-  searchWeb,
   unavailableReason,
   webSearchConfig,
   WebSearchError,
   type SearchResult,
   type WebPage,
-  type WebSearchConfig,
+  type WebSearcher,
 } from '../../lib/web-search.js'
 import { buildWebJudgePrompt, buildWebQueryPrompt, WEB_JUDGE_SYSTEM_PROMPT, WEB_QUERY_SYSTEM_PROMPT } from '../../prompts/web.js'
 import type { Claim } from '../claims.js'
-import type { Check, CheckContext, NewFinding, SourceLocation, WebArtifacts } from './types.js'
+import type { Check, CheckContext, CheckResult, NewFinding, SourceLocation, WebArtifacts } from './types.js'
 
 const WEB_TYPES = new Set<Claim['type']>(['result', 'comparison', 'conclusion', 'background'])
 /** Páginas descargadas por afirmación (además de los fragmentos del buscador). */
@@ -28,20 +28,42 @@ const PAGES_PER_CLAIM = 3
 const SOURCE_CHARS = 1_400
 const MIN_QUOTE_CHARS = 20
 
-export const runWebCheck: Check<WebArtifacts> = async (ctx) => {
-  const cfg = webSearchConfig()
-  const unavailable = unavailableReason(cfg)
-  if (unavailable) return { status: 'skipped', reason: unavailable, findings: [] }
+const PROVIDER = 'tavily'
 
-  const claims = selectClaims(ctx.claims, ctx.priorFindings, cfg.maxClaims)
+/** Dependencias externas de la verificación (en pruebas: Tavily, páginas y modelo falsos). */
+export type WebCheckOptions = {
+  search?: WebSearcher
+  getPage?: (url: string, signal: AbortSignal) => Promise<WebPage | null>
+  complete?: typeof completeJson
+  maxClaims?: number
+}
+
+export const runWebCheck: Check<WebArtifacts> = (ctx) => webCheck(ctx)
+
+export function createWebCheck(options: WebCheckOptions): Check<WebArtifacts> {
+  return (ctx) => webCheck(ctx, options)
+}
+
+async function webCheck(ctx: CheckContext, options: WebCheckOptions = {}): Promise<CheckResult<WebArtifacts>> {
+  const cfg = webSearchConfig()
+  let search = options.search
+  if (!search) {
+    const unavailable = unavailableReason(cfg)
+    if (unavailable) return { status: 'skipped', reason: unavailable, findings: [] }
+    search = createWebSearcher(cfg)
+  }
+  const getPage = options.getPage ?? ((url: string, signal: AbortSignal) => fetchPage(url, cfg, signal))
+  const complete = options.complete ?? completeJson
+
+  const claims = selectClaims(ctx.claims, ctx.priorFindings, options.maxClaims ?? cfg.maxClaims)
   if (claims.length === 0) {
-    return { status: 'skipped', reason: 'No main claims left without supporting or contradicting evidence', findings: [], artifacts: { provider: cfg.provider, queries: [] } }
+    return { status: 'skipped', reason: 'No main claims left without supporting or contradicting evidence', findings: [], artifacts: { provider: PROVIDER, queries: [] } }
   }
 
   ctx.progress({ message: `Writing search queries for ${claims.length} claims` })
-  const queries = await buildQueries(ctx, claims)
+  const queries = await buildQueries(ctx, claims, complete)
   const identity = paperIdentity(ctx)
-  const artifacts: WebArtifacts = { provider: cfg.provider, queries: [] }
+  const artifacts: WebArtifacts = { provider: PROVIDER, queries: [] }
   const findings: NewFinding[] = []
   const errors: string[] = []
   let okSearches = 0
@@ -52,23 +74,24 @@ export const runWebCheck: Check<WebArtifacts> = async (ctx) => {
     const query = queries.get(claim.id) ?? keyTerms(claim.statement)
     let results: SearchResult[]
     try {
-      results = await searchWeb(query, cfg, { maxResults: 8, signal: ctx.signal })
+      // raw_content no cuesta créditos extra y evita descargar páginas que bloquean a los robots.
+      results = await search(query, { maxResults: 8, includeRawContent: true, signal: ctx.signal })
     } catch (error) {
       if (ctx.signal.aborted) throw error
       const message = (error as Error).message
       errors.push(message)
       console.warn(`[${ctx.paperId}] web: búsqueda fallida para ${claim.id}: ${message}`)
       artifacts.queries.push({ claimId: claim.id, query, results: [] })
-      // Con captcha o límite de uso, las siguientes consultas también fallarían.
-      if (error instanceof WebSearchError && error.kind === 'rate-limited') break
+      // Con límite de uso o clave rechazada, las siguientes consultas también fallarían.
+      if (error instanceof WebSearchError && (error.kind === 'rate-limited' || error.kind === 'auth' || error.kind === 'config')) break
       continue
     }
     okSearches++
     artifacts.queries.push({ claimId: claim.id, query, results: results.map(({ title, url, snippet }) => ({ title, url, snippet })) })
 
     const independent = results.filter((r) => !isSelfResult(r, identity))
-    const sources = await gatherSources(independent, claim, cfg, ctx.signal)
-    const finding = await judgeClaim(claim, sources, ctx.signal)
+    const sources = await gatherSources(independent, claim, getPage, ctx.signal)
+    const finding = await judgeClaim(claim, sources, complete, ctx.signal)
     if (finding) findings.push(finding)
   }
   ctx.progress({ done: claims.length, total: claims.length })
@@ -76,7 +99,7 @@ export const runWebCheck: Check<WebArtifacts> = async (ctx) => {
   if (errors.length > 0 && okSearches === 0) {
     return { status: 'failed', reason: errors[0], findings, artifacts }
   }
-  console.log(`[${ctx.paperId}] web (${cfg.provider}): ${artifacts.queries.length} búsqueda(s), ${findings.length} hallazgo(s), ${errors.length} error(es)`)
+  console.log(`[${ctx.paperId}] web (${PROVIDER}): ${artifacts.queries.length} búsqueda(s), ${findings.length} hallazgo(s), ${errors.length} error(es)`)
   return { status: 'completed', findings, artifacts }
 }
 
@@ -84,7 +107,7 @@ export const runWebCheck: Check<WebArtifacts> = async (ctx) => {
 
 /** Afirmaciones principales sin hallazgo de apoyo o contradicción en las verificaciones anteriores. */
 export function selectClaims(claims: Claim[], prior: NewFinding[], max: number): Claim[] {
-  const settled = new Set(prior.filter((f) => f.verdict === 'supported' || f.verdict === 'contradicted').flatMap((f) => f.claimIds))
+  const settled = new Set(prior.filter((f) => f.verdict === 'verified' || f.verdict === 'contradicted').flatMap((f) => f.claimIds))
   return claims.filter((c) => c.importance === 'main' && WEB_TYPES.has(c.type) && !settled.has(c.id)).slice(0, Math.max(0, max))
 }
 
@@ -119,11 +142,11 @@ const querySchema = z.object({
 })
 
 /** Una sola llamada al modelo para todas las consultas; si falla, términos clave. */
-async function buildQueries(ctx: CheckContext, claims: Claim[]): Promise<Map<string, string>> {
+async function buildQueries(ctx: CheckContext, claims: Claim[], complete: typeof completeJson): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   try {
     const { $schema: _ignored, ...schema } = z.toJSONSchema(querySchema.extend({ queries: querySchema.shape.queries.max(claims.length) }))
-    const raw = await completeJson({
+    const raw = await complete({
       messages: [
         { role: 'system', content: WEB_QUERY_SYSTEM_PROMPT },
         { role: 'user', content: buildWebQueryPrompt({ title: ctx.pdf.title, claims: claims.map((c, i) => ({ index: i + 1, statement: c.statement })) }) },
@@ -185,12 +208,19 @@ export function isSelfResult(result: { title: string; url: string; snippet?: str
 
 export type WebSource = { title: string; url: string; snippet: string; page: WebPage | null; excerpt: string }
 
-async function gatherSources(results: SearchResult[], claim: Claim, cfg: WebSearchConfig, signal: AbortSignal): Promise<WebSource[]> {
+async function gatherSources(
+  results: SearchResult[],
+  claim: Claim,
+  getPage: (url: string, signal: AbortSignal) => Promise<WebPage | null>,
+  signal: AbortSignal,
+): Promise<WebSource[]> {
   const quote = normalizeForMatch(claim.quote)
   const sources: WebSource[] = []
   for (const r of results.slice(0, PAGES_PER_CLAIM + 2)) {
     if (sources.length >= PAGES_PER_CLAIM) break
-    const page = await fetchPage(r.url, cfg, signal)
+    const page: WebPage | null = r.rawContent
+      ? { url: r.url, title: r.title || null, text: r.rawContent, contentType: 'text/plain' }
+      : await getPage(r.url, signal)
     // Una copia del artículo (contiene la cita literal) tampoco es independiente.
     if (page && quote.length >= 40 && normalizeForMatch(page.text).includes(quote)) continue
     const passages = page ? relevantPassages(page.text, claim.statement, SOURCE_CHARS - r.snippet.length) : ''
@@ -236,7 +266,7 @@ export function quoteInSource(quote: string, source: Pick<WebSource, 'snippet' |
  * números, para "supported" la cita debe contener alguno (con su redondeo) y para "contradicted", algún número.
  * Evita que el modelo local apoye "41.8 BLEU" con una página que solo nombra el benchmark.
  */
-export function quoteAddressesClaim(claim: string, quote: string, verdict: 'supported' | 'contradicted'): boolean {
+export function quoteAddressesClaim(claim: string, quote: string, verdict: 'verified' | 'contradicted'): boolean {
   const claimTerms = new Set(titleTokens(claim))
   const overlap = new Set(titleTokens(quote).filter((t) => claimTerms.has(t))).size
   if (overlap < 2) return false
@@ -257,15 +287,19 @@ const { $schema: _judgeIgnored, ...judgeJsonSchema } = z.toJSONSchema(judgeSchem
 
 function claimSource(claim: Claim): SourceLocation {
   const source: SourceLocation = { type: 'paper', page: claim.page, section: claim.section }
+  if (typeof claim.line === 'number') source.line = claim.line
   if (claim.quoteMatch === 'exact') source.quote = claim.quote
   return source
 }
 
-async function judgeClaim(claim: Claim, sources: WebSource[], signal: AbortSignal): Promise<NewFinding | null> {
+/** Vocabulario del modelo ("supported"/"contradicted"/"unverifiable") → veredicto de CONTRACT v2.1. */
+const JUDGE_VERDICTS = { supported: 'verified', contradicted: 'contradicted' } as const
+
+async function judgeClaim(claim: Claim, sources: WebSource[], complete: typeof completeJson, signal: AbortSignal): Promise<NewFinding | null> {
   const noEvidence = (detail: string): NewFinding => ({
     check: 'web',
     claimIds: [claim.id],
-    verdict: 'unverifiable',
+    verdict: 'cannot_assess',
     severity: 'info',
     title: 'No independent web evidence found',
     detail,
@@ -276,7 +310,7 @@ async function judgeClaim(claim: Claim, sources: WebSource[], signal: AbortSigna
 
   let judged: z.infer<typeof judgeSchema>
   try {
-    const raw = await completeJson({
+    const raw = await complete({
       messages: [
         { role: 'system', content: WEB_JUDGE_SYSTEM_PROMPT },
         {
@@ -299,21 +333,24 @@ async function judgeClaim(claim: Claim, sources: WebSource[], signal: AbortSigna
 
   if (judged.verdict === 'unverifiable') return noEvidence(`The sources found do not address the claim. ${judged.explanation}`.trim())
 
+  // Solo hay veredicto con evidencia positiva: una cita literal de la fuente que trata la afirmación.
+  const verdict = JUDGE_VERDICTS[judged.verdict]
+  const proposed = verdict === 'verified' ? 'supporting' : 'contradicting'
   // La cita debe estar en la fuente elegida (o, si el modelo se equivocó de número, en otra).
   const chosen = usable[judged.source - 1]
   const source = chosen && quoteInSource(judged.quote, chosen) ? chosen : usable.find((s) => quoteInSource(judged.quote, s))
   if (!source) {
-    return noEvidence(`A ${judged.verdict} verdict was proposed but its quote could not be found verbatim in the sources, so it was discarded.`)
+    return noEvidence(`A ${proposed} verdict was proposed but its quote could not be found verbatim in the sources, so it was discarded.`)
   }
-  if (!quoteAddressesClaim(claim.statement, judged.quote, judged.verdict)) {
-    return noEvidence(`A ${judged.verdict} verdict was proposed, but the quoted passage does not state the claim's key terms or numbers, so it was discarded.`)
+  if (!quoteAddressesClaim(claim.statement, judged.quote, verdict)) {
+    return noEvidence(`A ${proposed} verdict was proposed, but the quoted passage does not state the claim's key terms or numbers, so it was discarded.`)
   }
 
-  const supported = judged.verdict === 'supported'
+  const supported = verdict === 'verified'
   return {
     check: 'web',
     claimIds: [claim.id],
-    verdict: judged.verdict,
+    verdict,
     severity: supported ? 'info' : 'major',
     title: supported ? 'Independent web source supports the claim' : 'Web source contradicts the claim',
     detail: `${judged.explanation.trim()} (Source: ${source.title})`,

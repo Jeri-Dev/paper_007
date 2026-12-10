@@ -4,18 +4,21 @@ import {
   classifyPath,
   inspectCsv,
   inspectMarkdown,
+  inspectPythonScript,
   inspectRScript,
   inspectXlsx,
   type SubmissionFile,
   type UploadKind,
 } from '../lib/inventory.js'
+import { isMarkdownPath, readMarkdownPaper } from '../lib/markdown-paper.js'
 import { countPdfPages, isPdf, readPdf, type PdfDocument } from '../lib/pdf.js'
 import { createSubmissionDir, sanitizeRelativePath, writeSubmissionFile } from '../lib/storage.js'
+import type { CheckKind } from './checks/types.js'
 
 export type Submission = {
   /** Nombre del directorio del envío (en una revisión: `<reviewId>/<paperId>`). */
   id: string
-  /** Ruta del PDF principal. */
+  /** Ruta del archivo principal del artículo (PDF o Markdown). */
   paperFile: string
   files: SubmissionFile[]
   ignored: { path: string; reason: string }[]
@@ -27,10 +30,13 @@ export type UploadedFile = {
   file: File
 }
 
+export type PaperFormat = 'pdf' | 'markdown'
+
 export type PreparedSubmission = {
   paperId: string
   fileName: string
   pdf: PdfDocument
+  paperFormat: PaperFormat
   submission: Submission
   /** Directorio del envío en disco. */
   dir: string
@@ -46,6 +52,10 @@ export class SubmissionError extends Error {
 
 /** Manifiesto de `POST /reviews`: agrupa los archivos del campo `files` en artículos (ver CONTRACT.md §1). */
 export type Manifest = {
+  /** Verificaciones elegidas para la revisión (por defecto, las cuatro). */
+  checks?: CheckKind[]
+  /** Máximo de afirmaciones principales por artículo (1–15; por defecto, MAIN_CLAIMS_MAX). */
+  maxClaims?: number
   papers: {
     paperId?: string
     paperFile?: string
@@ -63,8 +73,17 @@ export type PaperUpload = {
 }
 
 const SUPPLEMENT_NAME = /supp|supplement|appendix|\bsi\b/i
+/**
+ * Markdown que no son el artículo sino notas de contexto (misma lista que la interfaz): readme, read_me,
+ * notes (también notes_v2, lab_notes), changelog, changes, history, news, todo, license, contributing,
+ * code_of_conduct, authors, citation, install, usage, codebook.
+ */
+const CONTEXT_MARKDOWN_NAME =
+  /(?:^|[^a-z])(?:readme|read[-_ ]me|notes?|changelog|changes|history|news|todo|licen[cs]e|contributing|code[-_ ]?of[-_ ]?conduct|authors|citation|install|usage|codebook)(?:[^a-z]|$)/i
 
-type Accepted = { path: string; kind: UploadKind; bytes: Uint8Array }
+export const ALL_CHECKS: CheckKind[] = ['internal', 'references', 'data', 'web']
+
+export type Accepted = { path: string; kind: UploadKind; bytes: Uint8Array }
 
 type Classified = { accepted: Accepted[]; ignored: Submission['ignored'] }
 
@@ -80,21 +99,26 @@ export async function prepareSubmission(input: {
 }): Promise<PreparedSubmission> {
   const warnings: string[] = []
   const { accepted, ignored } = await classifyUploads(input.files)
-  const { main, pdf } = await selectMainPdf(accepted, input.paperFile, warnings, input.single ? null : 'The submission')
+  const { main, pdf, paperFormat } = await selectMainPaper(accepted, input.paperFile, warnings, input.single ? null : 'The submission')
 
   const fileName = posix.basename(main.path)
-  const paperId = sanitizeId(input.paperId ?? fileName.replace(/\.pdf$/i, ''))
+  const paperId = sanitizeId(input.paperId ?? stripPaperExtension(fileName))
 
   const { id, dir } = await createSubmissionDir(paperId)
   const files = await storeFiles(dir, accepted, main, warnings)
 
   console.log(`[${paperId}] envío ${id}: ${files.length} archivo(s), ${ignored.length} ignorado(s), artículo ${main.path}`)
-  return { paperId, fileName, pdf, submission: { id, paperFile: main.path, files, ignored }, dir, warnings }
+  return { paperId, fileName, pdf, paperFormat, submission: { id, paperFile: main.path, files, ignored }, dir, warnings }
 }
 
 // --- Revisiones de colecciones ---
 
+/** Máximo de afirmaciones principales que se puede pedir por artículo. */
+export const MAX_CLAIMS_LIMIT = 15
+
 const manifestSchema = z.object({
+  checks: z.array(z.string()).nullish(),
+  maxClaims: z.number().int().min(1).max(MAX_CLAIMS_LIMIT).nullish(),
   papers: z
     .array(
       z.object({
@@ -120,7 +144,10 @@ export function parseManifest(raw: string, fileCount: number): Manifest {
     const where = issue?.path.length ? ` at ${issue.path.join('.')}` : ''
     throw new SubmissionError(`Invalid manifest${where}: ${issue?.message ?? 'unexpected shape'}`, 400)
   }
+  const checks = parsed.data.checks ? validateChecks(parsed.data.checks, 'Invalid manifest at checks') : null
   return {
+    ...(checks ? { checks } : {}),
+    ...(parsed.data.maxClaims ? { maxClaims: parsed.data.maxClaims } : {}),
     papers: parsed.data.papers.map((paper, p) => {
       for (const f of paper.files) {
         if (f.index >= fileCount) {
@@ -137,6 +164,45 @@ export function parseManifest(raw: string, fileCount: number): Manifest {
       }
     }),
   }
+}
+
+/** Comprueba que cada verificación existe, quita duplicados y las ordena como el registro. */
+function validateChecks(values: string[], context: string): CheckKind[] {
+  const wanted = new Set<CheckKind>()
+  for (const value of values) {
+    const kind = value.trim().toLowerCase() as CheckKind
+    if (!ALL_CHECKS.includes(kind)) {
+      throw new SubmissionError(`${context}: unknown check "${value}" (expected any of ${ALL_CHECKS.join(', ')})`, 400)
+    }
+    wanted.add(kind)
+  }
+  return ALL_CHECKS.filter((k) => wanted.has(k))
+}
+
+/**
+ * Campo `checks` sin manifiesto: JSON (`["internal","references"]`), lista separada por comas o el campo
+ * repetido. Devuelve null si no se envió.
+ */
+export function parseChecksField(value: unknown): CheckKind[] | null {
+  const list = (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter((v): v is string => typeof v === 'string')
+  if (list.length === 0) return null
+  let items: unknown = list
+  if (list.length === 1) {
+    const text = list[0]!.trim()
+    if (text.startsWith('[')) {
+      try {
+        items = JSON.parse(text)
+      } catch {
+        throw new SubmissionError('The "checks" field is not valid JSON (it must be an array of check names)', 400)
+      }
+    } else {
+      items = text ? text.split(',') : []
+    }
+  }
+  if (!Array.isArray(items) || !items.every((v) => typeof v === 'string')) {
+    throw new SubmissionError('The "checks" field must be an array of check names', 400)
+  }
+  return validateChecks(items, 'Invalid "checks" field')
 }
 
 /**
@@ -184,6 +250,7 @@ export type PreparedPaper = {
   fileName: string
   title: string | null
   totalPages: number
+  paperFormat: PaperFormat
   submission: Submission
   /** Avisos del envío (p. ej. paperFile no encontrado, hoja de cálculo ilegible). */
   warnings: string[]
@@ -204,14 +271,14 @@ export async function prepareReviewPapers(input: {
     const warnings: string[] = []
     const { accepted, ignored } = await classifyUploads(group.files)
     for (const path of group.unassigned ?? []) ignored.push({ path, reason: 'not assigned to any paper in the manifest' })
-    const { main, pdf } = await selectMainPdf(accepted, group.paperFile, warnings, label)
-    validated.push({ group, accepted, ignored, main, pdf, warnings })
+    const { main, pdf, paperFormat } = await selectMainPaper(accepted, group.paperFile, warnings, label)
+    validated.push({ group, accepted, ignored, main, pdf, paperFormat, warnings })
   }
 
-  const ids = uniquePaperIds(validated.map((v) => v.group.paperId ?? posix.basename(v.main.path).replace(/\.pdf$/i, '')))
+  const ids = uniquePaperIds(validated.map((v) => v.group.paperId ?? stripPaperExtension(posix.basename(v.main.path))))
 
   const prepared: PreparedPaper[] = []
-  for (const [i, { accepted, ignored, main, pdf, warnings }] of validated.entries()) {
+  for (const [i, { accepted, ignored, main, pdf, paperFormat, warnings }] of validated.entries()) {
     const paperId = ids[i]!
     const files = await storeFiles(input.filesDirOf(paperId), accepted, main, warnings)
     prepared.push({
@@ -219,6 +286,7 @@ export async function prepareReviewPapers(input: {
       fileName: posix.basename(main.path),
       title: pdf.title,
       totalPages: pdf.totalPages,
+      paperFormat,
       submission: { id: `${input.reviewId}/${paperId}`, paperFile: main.path, files, ignored },
       warnings,
     })
@@ -252,26 +320,63 @@ async function classifyUploads(files: UploadedFile[]): Promise<Classified> {
   return { accepted, ignored }
 }
 
-/** Elige y lee el PDF principal. `label` = null para el formato antiguo de un único PDF. */
-async function selectMainPdf(
+/** "paper.pdf" / "paper.md" → "paper" (id por defecto del artículo). */
+function stripPaperExtension(fileName: string): string {
+  return fileName.replace(/\.(?:pdf|md|markdown)$/i, '')
+}
+
+/** ¿Parece un Markdown de contexto (README, notas, changelog...) y no el artículo? */
+export function isContextMarkdownName(path: string): boolean {
+  return CONTEXT_MARKDOWN_NAME.test(stripPaperExtension(posix.basename(path)))
+}
+
+/**
+ * Elige el archivo principal del artículo (CONTRACT v2.4):
+ * - con algún PDF: el PDF principal, salvo que `paperFile` apunte a un Markdown;
+ * - sin PDF: `paperFile` si es un Markdown; si no, el Markdown más grande que no parezca README/notas.
+ * `label` = null para el formato antiguo de un único PDF.
+ */
+export async function selectMainPaper(
   accepted: Accepted[],
   paperFile: string | undefined,
   warnings: string[],
   label: string | null,
-): Promise<{ main: Accepted; pdf: PdfDocument }> {
+): Promise<{ main: Accepted; pdf: PdfDocument; paperFormat: PaperFormat }> {
   const pdfs = accepted.filter((f) => f.kind === 'pdf')
+  const markdowns = accepted.filter((f) => f.kind === 'markdown')
+  const wanted = paperFile?.trim() ? sanitizeRelativePath(paperFile).toLowerCase() : null
+  const wantedMarkdown = wanted ? markdowns.find((m) => m.path.toLowerCase() === wanted) : undefined
+
+  let markdownMain: Accepted | undefined = wantedMarkdown
+  if (!markdownMain && pdfs.length === 0 && label !== null) {
+    if (wanted && isMarkdownPath(wanted)) warnings.push(`paperFile "${paperFile}" does not match any Markdown file of the submission; the main paper was chosen automatically`)
+    markdownMain = markdowns
+      .filter((m) => !isContextMarkdownName(m.path))
+      .sort((a, b) => b.bytes.byteLength - a.bytes.byteLength || a.path.localeCompare(b.path))[0]
+  }
+  if (markdownMain) return { main: markdownMain, pdf: readMarkdownMain(markdownMain), paperFormat: 'markdown' }
+
   if (pdfs.length === 0) {
     if (label === null) throw new SubmissionError('The file is not a valid PDF', 415)
-    throw new SubmissionError(`${label} does not contain any valid PDF: include the paper's PDF`, 400)
+    const hint = markdowns.length > 0 ? ' (README/notes-like Markdown files are treated as context; set paperFile to use one as the paper)' : ''
+    throw new SubmissionError(`${label} does not contain any valid PDF or Markdown paper: include the paper's PDF or Markdown file${hint}`, 400)
   }
 
-  const main = await chooseMainPdf(pdfs, paperFile, warnings)
+  const main = await chooseMainPdf(pdfs, wantedMarkdown ? undefined : paperFile, warnings)
   try {
     // pdf.js puede quedarse con el buffer: se le pasa una copia.
-    return { main, pdf: await readPdf(main.bytes.slice()) }
+    return { main, pdf: await readPdf(main.bytes.slice()), paperFormat: 'pdf' }
   } catch (error) {
     throw new SubmissionError(`Could not read the PDF "${main.path}": ${(error as Error).message}`, 422)
   }
+}
+
+function readMarkdownMain(file: Accepted): PdfDocument {
+  const doc = readMarkdownPaper(new TextDecoder('utf-8').decode(file.bytes))
+  if (doc.pages.every((p) => p.text.trim().length === 0)) {
+    throw new SubmissionError(`The Markdown paper "${file.path}" is empty`, 422)
+  }
+  return doc
 }
 
 /** Escribe los archivos aceptados en `dir` y construye su inventario. */
@@ -300,10 +405,14 @@ async function storeFiles(dir: string, accepted: Accepted[], main: Accepted, war
         }
         break
       case 'markdown':
-        files.push({ ...base, kind: 'markdown', markdown: inspectMarkdown(decoder.decode(f.bytes)) })
+        // El Markdown principal es el artículo (`paper`); los demás, contexto.
+        files.push({ ...base, kind: f === main ? 'paper' : 'markdown', markdown: inspectMarkdown(decoder.decode(f.bytes)) })
         break
       case 'r-script':
         files.push({ ...base, kind: 'r-script', r: inspectRScript(decoder.decode(f.bytes), f.path, submittedPaths) })
+        break
+      case 'python-script':
+        files.push({ ...base, kind: 'python-script', python: inspectPythonScript(decoder.decode(f.bytes), f.path, submittedPaths) })
         break
       case 'data-other':
         files.push({ ...base, kind: 'data-other' })

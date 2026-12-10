@@ -1,11 +1,19 @@
 import { extractText, extractTextItems, getDocumentProxy, getMeta } from 'unpdf'
+import { findPdfTables, type PaperTable } from './paper-tables.js'
 
-export type PdfPage = { page: number; text: string }
+export type PdfPage = {
+  page: number
+  text: string
+  /** Solo artículos en Markdown: línea (1-based) del .md donde empieza este tramo. */
+  startLine?: number
+}
 
 export type PdfDocument = {
   title: string | null
   totalPages: number
   pages: PdfPage[]
+  /** Tablas detectadas en el artículo (cada fila se convierte en una afirmación; ver lib/paper-tables.ts). */
+  tables?: PaperTable[]
 }
 
 export function isPdf(bytes: Uint8Array): boolean {
@@ -31,15 +39,19 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfDocument> {
     const rawTitle = (info as { Title?: unknown } | undefined)?.Title
     const metaTitle = typeof rawTitle === 'string' ? rawTitle.trim() : ''
     let title = isPlausibleTitle(metaTitle) ? metaTitle : null
-    if (!title && totalPages > 0) {
+    const pages = text.map((pageText, i) => ({ page: i + 1, text: normalizePageText(pageText) }))
+    let tables: PaperTable[] = []
+    if (totalPages > 0) {
       const { items } = await extractTextItems(pdf)
-      title = inferTitle(items[0] ?? [])
+      if (!title) title = inferTitle(items[0] ?? [])
+      try {
+        tables = findPdfTables(items, pages.map((p) => p.text))
+      } catch (error) {
+        // La detección de tablas es un extra: un fallo no impide leer el artículo.
+        console.warn(`[pdf] no se pudieron detectar tablas: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
-    return {
-      title,
-      totalPages,
-      pages: text.map((pageText, i) => ({ page: i + 1, text: normalizePageText(pageText) })),
-    }
+    return { title, totalPages, pages, tables }
   } finally {
     await pdf.loadingTask.destroy()
   }

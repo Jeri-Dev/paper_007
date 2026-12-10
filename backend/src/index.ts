@@ -12,7 +12,7 @@ const app = new Hono()
 
 app.use(logger())
 
-app.get('/health', (c) => c.json({ status: 'ok', llm: describeLlm() }))
+app.get('/health', (c) => c.json({ status: 'ok', llm: describeLlm(), maxUploadMb: config.maxUploadMb }))
 
 app.route('/papers', papers)
 app.route('/reviews', reviews)
