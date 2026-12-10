@@ -43,7 +43,7 @@ Confidence: `low` if u > MAX_UNASSESSED_SHARE or n < 3; `high` if u ≤ 0.2 and 
 
 # v3 — evidence-first audit (SUPERSEDES v2.1 statuses and v2.2 score; everything else in v2 still applies)
 
-Motivation (measured on review rv-20261208-171257-9f62, Meigs 2008, 124 of 150 claims "cannot_assess"): 50 were the paper's own table rows that no check evaluated, 37 got no evaluation at all (only claims citing a table/figure or main claims were examined), ~30 were "not found in the submitted data" without searching the paper's full text, partial support collapsed into cannot_assess, and the published correction was treated as an ordinary supplement.
+Motivation (measured on review rv-20261208-171257-9f62, supplied data 1, 124 of 150 claims "cannot_assess"): 50 were the paper's own table rows that no check evaluated, 37 got no evaluation at all (only claims citing a table/figure or main claims were examined), ~30 were "not found in the submitted data" without searching the paper's full text, partial support collapsed into cannot_assess, and the published correction was treated as an ordinary supplement.
 
 ## V3.1 Four layers
 1. **Ingest** every source: paper (all pages, paragraphs, sentences, sections), tables (cells with row/column), figures (captions, labels/legend text), supplements, **corrections/errata** (detected by file name or content: "Correction", "Erratum", "Corrigendum"; they take precedence over the original), README/context, data (CSV/XLSX stats), code outputs, references found online, web results. Keep exact locations.

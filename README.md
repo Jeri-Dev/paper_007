@@ -159,17 +159,17 @@ The same review runs behind the web app and the command line, so the figures bel
 
 Rule of thumb: **cost ≈ $0.10 + $0.02 per page** (±$0.10), and **time ≈ 1 min + 1–2 min if the data are large** (workbooks of several MB, R data objects, many sheets). When a folder holds several papers they run two at a time, so a collection takes roughly half the sum of its papers.
 
-**Measured** on the papers in `eval/` (one run, Claude Sonnet 5.5, list prices of December 2026):
+**Measured** on the five supplied papers and the two synthetic papers in `eval/` (one run, Claude Sonnet 5.5, list prices of December 2026):
 
 | Paper | Pages | Refs | Data / code files | Claims | Time | Model calls | Cost |
 |---|---|---|---|---|---|---|---|
 | Sleepwise trial (synthetic) | 2 | 2 | 1 CSV / 2 R scripts | 6 | 67 s | 6 | $0.15 |
 | Biochar trial (synthetic) | 3 | 2 | 1 CSV / 1 R script | 5 | 62 s | 5 | $0.13 |
-| Strittmatter 1993 (scanned) | 5 | — | 2 CSV | 6 | 72 s | 7 | $0.20 |
-| Cohen 2018 | 7 | 30 | 1 workbook, 11 sheets (1.2 MB) | 8 | 98 s | 17 | $0.31 |
-| Meigs 2008 | 12 | 39 | 2 CSV + 1 correction PDF | 7 | 79 s | 9 | $0.24 |
-| Parsons 2008 | 13 | 51 | 2 CSV + 1 R data file (1.8 MB) | 6 | 161 s | 15 | $0.37 |
-| Mathys 2019 | 24 | — | 8 workbooks (25 MB) + 3 supplement PDFs | 6 | 204 s | 5 | $0.60 |
+| Supplied data 3 (scanned, 1993) | 5 | — | 2 CSV | 6 | 72 s | 7 | $0.20 |
+| Supplied data 2 | 7 | 30 | 1 workbook, 11 sheets (1.2 MB) | 8 | 98 s | 17 | $0.31 |
+| Supplied data 1 | 12 | 39 | 2 CSV + 1 correction PDF | 7 | 79 s | 9 | $0.24 |
+| Supplied data 4 | 13 | 51 | 2 CSV + 1 R data file (1.8 MB) | 6 | 161 s | 15 | $0.37 |
+| Supplied data 5 | 24 | — | 8 workbooks (25 MB) + 3 supplement PDFs | 6 | 204 s | 5 | $0.60 |
 
 All seven together: 6 min 37 s and about $2.0.
 
@@ -181,6 +181,10 @@ All seven together: 6 min 37 s and about $2.0.
 - **References.** Only references cited by the main claims are fetched. Tavily credits are used only when a direct download fails.
 - **Other models.** With another provider or model, the command prints tokens but no cost estimate. A local model (Ollama) costs nothing but gives much weaker reviews.
 
+## A documented failure
+
+On supplied data 4 (22 tumours, an R data object `.rda`), the reanalysis recomputed a pathway alteration rate of 59 % where the paper reports 64 %, and the dossier listed it as a **documented problem**, i.e. an accusation against the authors. The paper was right: the data object lacks one tumour (sample Br27P) that the paper lists in its own Table 4; counting it gives exactly 64 %. The general fix: a difference under 10 % is reported as *not reproduced*, never as a problem, unless the paper itself states the recomputed count elsewhere. All seven papers were re-run after the fix. The full analysis (what happened, why, the fix and what remains) is in `WRITEUP.md`, section 4.
+
 ## Tests
 
 ```bash
@@ -191,6 +195,6 @@ The tests never call a paid API: they point the model at an unreachable local en
 
 ## More
 
-- `WRITEUP.md`: design write-up (how the claims are chosen and verified, and why).
+- `WRITEUP.md`: design write-up (how the claims are chosen and verified, and why), the evaluation, a documented failure and the limitations.
 - `CONTRACT.md`: the API contract between the backend and the web interface.
 - `eval/`: example submissions with their expected findings (`eval/sleep_app_trial/EXPECTED.md`).

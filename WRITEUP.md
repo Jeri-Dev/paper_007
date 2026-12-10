@@ -30,7 +30,7 @@ The recommendation is a fixed rule: Reject if half or more of the claims are con
 1. **The model judges, the code validates.** Every quote, location and number that reaches the dossier has been checked by code: quotes must exist verbatim (whitespace, hyphenation and ligatures normalised), locations come from the parsed document, recomputed numbers come from scripts that actually ran. A fabricated citation cannot be shown, because there is nothing to locate it to.
 2. **Read the whole paper, not fragments.** The first version targeted a 3B local model and compared numbers with regular expressions over retrieved snippets. It missed evidence on other pages and could not compute anything. With a long-context API model the paper is read in one go; the fragment-based verifier remains as the fallback (very long papers, API failure) and for local models.
 3. **Recompute with code written for the claim.** Matching published numbers against data cells cannot answer "the median across tumour types of the share of positive tests". Asking the model to write a small script, and judging only the script's output, turns the data check into a real reanalysis while keeping the comparison deterministic. Scripts that hard-code the reported value, import anything beyond the standard library, or write files are rejected.
-4. **Contradicting is expensive.** A false accusation is worse than a missed problem, so contradictions need the same quantity and a second confirmation; differences under 10 % (typically one sample missing from a data object) are reported as "not reproduced", not as errors; statistics that depend on unreported choices (P values of enrichment tests, for example) are not called wrong when they differ. The exception: when the other figures of the same claim reproduce and one differs a lot, the paper is inconsistent with its own inputs (the Z statistic in Strittmatter et al.).
+4. **Contradicting is expensive.** A false accusation is worse than a missed problem, so contradictions need the same quantity and a second confirmation; differences under 10 % (typically one sample missing from a data object) are reported as "not reproduced", not as errors; statistics that depend on unreported choices (P values of enrichment tests, for example) are not called wrong when they differ. The exception: when the other figures of the same claim reproduce and one differs a lot, the paper is inconsistent with its own inputs (a Z statistic in supplied data 3).
 5. **"Cannot be assessed" is a real answer.** Claims about mechanism or a "key role" backed only by association, novelty that depends on tables that were not submitted, or "required" when only sufficiency was tested are not verified. Absence of evidence is never a contradiction.
 6. **Provenance matters.** If the README says a CSV transcribes the paper's own table, reproducing it is a consistency check, not independent evidence, and the dossier says so.
 7. **Rules for the recommendation, not the model.** It is reproducible, explainable and enforces the requirement that a paper whose claims mostly cannot be checked never gets Accept or Minor revision.
@@ -38,9 +38,9 @@ The recommendation is a fixed rule: Reject if half or more of the claims are con
 
 ## 3. How we evaluated it
 
-We built an evaluation set of seven papers with written expected reviews and 30-point rubrics (`eval/`):
+We built an evaluation set of seven papers with written expected reviews and 30-point rubrics. The two synthetic papers and their expected reviews are in `eval/`; the supplied papers and their expected reviews are not redistributed in this repository.
 
-- the five starter papers (Meigs 2008, Cohen 2018, Strittmatter 1993, Parsons 2008, Mathys 2019). For each, an agent read the paper and **recomputed every number it could from the delivered data** before writing the expected dossier, the acceptable alternatives and the traps;
+- the five papers supplied with the challenge, called **supplied data 1–5** here: a 12-page genetic risk study with two CSV tables and a published correction (1); a 7-page diagnostic test study with an 11-sheet workbook (2); a scanned 5-page 1993 binding study with two CSV tables (3); a 13-page tumour genomics study of 22 samples with an R data object (4); a 24-page single-cell study with eight large workbooks and three supplement PDFs (5). For each, an agent read the paper and **recomputed every number it could from the delivered data** before writing the expected dossier, the acceptable alternatives and the traps;
 - `eval/sleep_app_trial`, a synthetic randomized trial with planted errors (an abstract value that disagrees with Results and Table 2, a correlation the data do not reproduce, a follow-up claim whose data file is missing);
 - `eval/biochar_trial`, a synthetic field trial in which everything is correct, to check that the system does not invent problems.
 
@@ -50,29 +50,29 @@ Every change was validated on all papers, and dossiers were scored against the r
 
 | Paper | Expected | System | |
 |---|---|---|---|
-| Meigs 2008 | Minor revision, high | Minor revision, high (7 V) | ✓ |
-| Cohen 2018 | Minor revision, high | Minor revision, high (5 V) | ✓ |
-| Strittmatter 1993 | Major revision, medium | Major revision, **low** (1 V · 1 C · 4 CA) | the Z = 2.44 contradiction is found; one borderline claim more is left unassessed |
-| Parsons 2008 | Minor revision, high | Minor revision, **medium** (4 V · 2 CA) | two claims depend on supplementary tables that were not submitted |
-| Mathys 2019 | Minor revision, high | Minor revision, high (5 V · 1 CA) | ✓ ("key role" of myelination unassessed, an accepted alternative) |
+| Supplied data 1 | Minor revision, high | Minor revision, high (7 V) | ✓ |
+| Supplied data 2 | Minor revision, high | Minor revision, high (5 V) | ✓ |
+| Supplied data 3 | Major revision, medium | Major revision, **low** (1 V · 1 C · 4 CA) | the Z = 2.44 contradiction is found; one borderline claim more is left unassessed |
+| Supplied data 4 | Minor revision, high | Minor revision, **medium** (4 V · 2 CA) | two claims depend on supplementary tables that were not submitted |
+| Supplied data 5 | Minor revision, high | Minor revision, high (5 V · 1 CA) | ✓ ("key role" of myelination unassessed, an accepted alternative) |
 | Sleepwise (planted errors) | Major revision, high; 3 V · 2 C · 1 CA | Major revision, high; 3 V · 2 C · 1 CA | ✓ |
 | Biochar (no errors) | Accept or Minor revision, high; all V | Minor revision, high; 5 V | ✓ (only author-stated limitations listed) |
 
 All seven reviews were produced (exit code 0) in **7 min 06 s**. Model usage for the seven papers: 57 Sonnet calls with 325 k input tokens, 200 k tokens read from the prompt cache, 114 k written to it and 121 k output tokens, plus 7 small-model calls for the questions. Compared with the run before prompt caching was fixed, the input side costs about a third less.
 
-## 4. A documented failure: the TP53 pathway in Parsons et al. (2008)
+## 4. A documented failure: the TP53 pathway in supplied data 4
 
-**What happened.** Parsons et al. report that the TP53 pathway is altered in 64 % of 22 glioblastomas (Table 3: TP53 0.55, MDM2 0.05, MDM4 0.05). Our reanalysis recomputed it from the delivered Bioconductor object `ParsonsGBM08.rda` and obtained 13/22 = 59.1 % (TP53 alone 0.50). In one run the system reported the 64 % as *not reproduced* and listed "Table 3 reports 0.55 for TP53, the data give 0.50" as a **documented problem** — an accusation against the authors.
+**What happened.** Supplied data 4 reports that the TP53 pathway is altered in 64 % of 22 glioblastomas (Table 3: TP53 0.55, MDM2 0.05, MDM4 0.05). Our reanalysis recomputed it from the delivered Bioconductor data object (`.rda`) and obtained 13/22 = 59.1 % (TP53 alone 0.50). In one run the system reported the 64 % as *not reproduced* and listed "Table 3 reports 0.55 for TP53, the data give 0.50" as a **documented problem** — an accusation against the authors.
 
 **Why.** The data object does not contain the hypermutated tumour Br27P, whose TP53 mutation the paper lists in its own Table 4. Counting it gives 12/22 = 0.55 and 14/22 = 64 %: the paper was right, the data object was incomplete. The model had been told to complete the data with the paper's own tables but did not do it, and the comparison treated a one-sample gap as an error.
 
-**Fix.** Two general rules, not specific to this paper: (1) a difference under 10 % — in a claim's own figure or in a supporting figure — is reported as "not reproduced", with the note that it may reflect samples or exclusions the paper does not detail, never as a documented problem; (2) the exception is an integer count that the paper itself gives elsewhere with the recomputed value (Mathys et al. write 41 subpopulations in Results and 40 in the Discussion): that is an inconsistency of the paper and stays a documented problem. We re-ran all seven papers after the fix; the false TP53 problem disappeared while the real CDKN2A discrepancy (Table 2 50 % vs Table 3 0.45) is still reported.
+**Fix.** Two general rules, not specific to this paper: (1) a difference under 10 % — in a claim's own figure or in a supporting figure — is reported as "not reproduced", with the note that it may reflect samples or exclusions the paper does not detail, never as a documented problem; (2) the exception is an integer count that the paper itself gives elsewhere with the recomputed value (supplied data 5 writes 41 subpopulations in Results and 40 in the Discussion): that is an inconsistency of the paper and stays a documented problem. We re-ran all seven papers after the fix; the false TP53 problem disappeared while the real CDKN2A discrepancy (Table 2 50 % vs Table 3 0.45) is still reported.
 
 **What remains.** The model can still choose a different sample set than the authors when the data object and the paper disagree. The dossier is honest about it ("not reproduced", with the recomputed value and its script), but it does not explain the missing sample unless the model finds it.
 
 ## 5. Limitations
 
-- **Run-to-run variation at the boundary.** With the same inputs the model sometimes reads a borderline claim differently (e.g. Mathys' "80,660 nuclei analysed", which is the pre-QC count). Both readings are defensible and the evidence is cited either way, but the recommendation can change.
+- **Run-to-run variation at the boundary.** With the same inputs the model sometimes reads a borderline claim differently (e.g. "80,660 nuclei analysed" in supplied data 5, which is the pre-QC count). Both readings are defensible and the evidence is cited either way, but the recommendation can change.
 - **Secondary problems.** The system targets the main claims; inconsistencies elsewhere (a gene called "neuron-only" in the Discussion but not in the supplementary table) are found only if the model notices them while reading.
 - **Figures.** Values that exist only inside figure images cannot be checked; claims that rest on them are marked "cannot be assessed".
 - **Privacy.** With an API provider, the paper's text is sent to that provider. A fully local mode (Ollama) exists but is much weaker.
