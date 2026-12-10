@@ -3,9 +3,10 @@
   "private": true,
   "description": "Paper 007: automated review of scientific papers with their data and code",
   "scripts": {
-    "setup": "npm --prefix backend install",
+    "setup": "npm --prefix backend install && npm --prefix frontend install",
+    "app": "node scripts/start-app.mjs",
     "review": "node backend/node_modules/tsx/dist/cli.mjs backend/src/cli/review.ts",
-    "test": "npm --prefix backend test"
+    "test": "npm --prefix backend test && npm --prefix frontend test"
   },
   "engines": {
     "node": ">=22.12"

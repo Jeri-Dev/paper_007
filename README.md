@@ -1,6 +1,6 @@
 # Paper 007
 
-Paper 007 reviews scientific papers together with their data and code. Point it at a folder containing a paper (PDF or Markdown) and, optionally, its datasets (CSV, TSV, XLSX…) and analysis scripts (R, Python). It reads the whole paper, identifies the **main claims**, and checks each one against the evidence: the paper's own results, tables and supplements; the references those claims cite (fetched through their DOI, URL or arXiv id); and the submitted data and code, which it runs in a sandbox and compares with the reported numbers. The output is a short **dossier** per paper. Every finding cites the paper ID and an exact location (page, section, table, or file and line). A brief **collection summary** covers all the papers.
+Paper 007 reviews scientific papers together with their data and code. It runs as a **web app** (drop a folder in the browser and read the dossiers there) or as a **single command** for batch runs. Give it a folder containing a paper (PDF or Markdown) and, optionally, its datasets (CSV, TSV, XLSX…) and analysis scripts (R, Python). It reads the whole paper, identifies the **main claims**, and checks each one against the evidence: the paper's own results, tables and supplements; the references those claims cite (fetched through their DOI, URL or arXiv id); and the submitted data and code, which it runs in a sandbox and compares with the reported numbers. The output is a short **dossier** per paper. Every finding cites the paper ID and an exact location (page, section, table, or file and line). A brief **collection summary** covers all the papers.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ Without R or Python the review still completes. Claims that depend on the skippe
    git clone <repository-url> paper_007
    cd paper_007
    ```
-2. **Install** the dependencies:
+2. **Install** the dependencies of the API and the web interface:
    ```bash
    npm run setup
    ```
@@ -44,9 +44,31 @@ Without R or Python the review still completes. Claims that depend on the skippe
    ```
    Other providers also work: `openai`, `groq`, `gemini`, `openai-compatible`, and a local `ollama` model. See the comments in `backend/.env.example`. A small local model gives much weaker reviews.
 
-## Review papers: one command
+## Use the web app
 
-From the repository root (or any folder inside it):
+This is the main way to use Paper 007. From the repository root:
+
+```bash
+npm run app
+```
+
+It starts the API and the web interface together and prints the address to open, by default **http://localhost:5173**. Press `Ctrl+C` to stop both. To use other ports: `PORT=3001 WEB_PORT=5180 npm run app` (PowerShell: `$env:PORT=3001; $env:WEB_PORT=5180; npm run app`).
+
+In the browser:
+
+1. **Drop a paper folder**, or a folder holding several papers, onto the page. You can also add files one by one. A folder holds the paper (PDF or Markdown) and, optionally, data (CSV, TSV, XLSX, R data), code (R, Python), supplements and a README. Several papers form a collection. The page shows which file it takes as the paper and what each other file is.
+2. **Choose the options** next to the upload button:
+   - **Checks.** *References* (fetch the references the main claims cite) and *Data* (re-run the authors' code and recompute the numbers from the data). Verification against the paper itself always runs.
+   - **Claims per paper.** *Main claims* (up to 8, the default), *Extended* (up to 12) or *Thorough* (up to 15).
+   - **Language.** EN / ES in the header switches the interface language.
+3. **Start the review** and follow it live: each paper moves through `extract → claims → evidence → data → paper → references → dossier`, and the main claims appear as soon as they are found.
+4. **Read the dossier** of each paper. Every citation is a link that opens the paper at that page, or the data or code file at that line. Download the dossier as Markdown or JSON, and the collection summary as Markdown.
+
+Past reviews are kept in **History** (top right) and can be re-evaluated with other options. The **How it works** page explains the flow, the verdicts and the recommendation rules. The upload limit is 200 MB per review (`MAX_UPLOAD_MB` in `backend/.env`).
+
+## Command line (batch runs)
+
+For scripted or batch runs, the same review is available as one command, with no browser. From the repository root (or any folder inside it):
 
 ```bash
 npm run review -- <folder> [options]
@@ -101,6 +123,8 @@ The command prints one line per stage as each paper moves through it (`extract �
 
 ### What you get
 
+The web app shows the same dossiers on screen; the command writes them to disk:
+
 ```
 paper007-output/<reviewId>/
 ├── <paperId>/dossier.md     ← the review, readable as-is
@@ -121,9 +145,9 @@ Each `dossier.md` has seven short sections:
 
 `summary.md` has one row per paper (decision, confidence, counts, key point) and a short overview paragraph.
 
-### Time and cost per paper
+## Time and cost per paper
 
-At the end of every run the command prints, **for each paper**, its run time, its size (pages, references, data and code files, main claims), its token usage and an estimated cost at list prices. Use the guide below to know what to expect before running.
+The same review runs behind the web app and the command line, so the figures below apply to both. At the end of every command-line run, the command also prints, **for each paper**, its run time, its size (pages, references, data and code files, main claims), its token usage and an estimated cost at list prices. Use the guide below to know what to expect before running.
 
 **Quick guide** (Claude Sonnet 5.5, default settings: up to 8 main claims, references and data checks on):
 
@@ -157,29 +181,10 @@ All seven together: 6 min 37 s and about $2.0.
 - **References.** Only references cited by the main claims are fetched. Tavily credits are used only when a direct download fails.
 - **Other models.** With another provider or model, the command prints tokens but no cost estimate. A local model (Ollama) costs nothing but gives much weaker reviews.
 
-## Optional: web interface
-
-The same reviews can be run and browsed in a browser. Use two terminals:
-
-```bash
-# terminal 1: API on http://localhost:3000
-cd backend
-npm run dev
-```
-```bash
-# terminal 2: UI on http://localhost:5173
-cd frontend
-npm install
-npm run dev
-```
-
-Drag a paper folder (or a folder of papers) onto the page. Reviews started from the CLI are stored in the same place (`backend/data/reviews`), so they also appear in the web interface.
-
 ## Tests
 
 ```bash
-npm test               # backend tests, from the repository root
-cd frontend && npm install && npm test   # frontend tests
+npm test   # backend and frontend tests, from the repository root
 ```
 
 The tests never call a paid API: they point the model at an unreachable local endpoint and use the deterministic fallbacks.

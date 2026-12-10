@@ -46,7 +46,7 @@ We built an evaluation set of seven papers with written expected reviews and 30-
 
 Every change was validated on all papers, and dossiers were scored against the rubrics by agents that only read files. Scores on the five starter papers rose from about 105/150 after the redesign's first pass to **134/150 (89 %)**; the synthetic trial with planted errors scores 30/30.
 
-**Final run** — the judges' command (`npm run review -- <folder>`) on the seven papers as one collection, Claude Sonnet, two papers at a time:
+**Final run** — the command-line runner (`npm run review -- <folder>`, the same pipeline as the web app started with `npm run app`) on the seven papers as one collection, Claude Sonnet, two papers at a time:
 
 | Paper | Expected | System | |
 |---|---|---|---|
